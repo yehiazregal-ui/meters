@@ -1,0 +1,178 @@
+const POS={'شبراهور':[245,215],'ميت غراب':[225,305],'طنبول الكبرى':[215,372],'طوخ الأقلام':[320,385],'برهمتوش':[90,495],'كفر الروك':[215,480],'البلامون':[320,485],'العزاوي':[390,515],'ميت غريطة':[455,180],'الحصاينة':[510,255],'المقاطعة':[620,300],'برقين':[550,420],'شبراسندي':[565,350],'أبو قراميط':[580,465],'كفر غنام':[655,495],'الحجايزة':[725,430],'غزالة':[745,345]};
+const UNITS=Object.keys(POS),CATS=['جهات','مصالح','كبار','قوي','كارت'],ST=['تمت القراءة','لا يوجد عداد','العداد غير موجود','العداد معطل','توصيل خارج العداد','تعذر الوصول','المكان مغلق','لم يستدل عليه'];
+let M=[],db,cur;const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=(n,w)=>db.transaction(n,w?'readwrite':'readonly').objectStore(n);
+const save=m=>{m.t=Date.now();m.dirty=1;return req(store('m',1).put(m))};
+const getPhoto=id=>req(store('p').get(id));
+const plain=v=>v instanceof Date?v.toISOString().slice(0,10):v&&typeof v=='object'?(v.result??v.text??(v.richText||[]).map(x=>x.text).join('')):v??'';
+
+async function importXlsx(file){
+ const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
+ const old=new Map(M.map(m=>[m.id,m])),out=[],seen={},keys=new Set();
+ for(const ws of wb.worksheets){if(ws.name=='الملخص')continue;
+  if(ws.name=='خط السير'){const R=[];ws.eachRow(row=>{const v=i=>plain(row.getCell(i).value);if(Number(v(1)))R.push({date:v(3),day:v(2),o:v(4),unit:v(5),zone:v(7),n:v(8)})});localStorage.route=JSON.stringify(R);continue}const extra=ws.name=='عدادات غير مؤكدة';let h=null;
+  ws.eachRow(row=>{const v=[];for(let i=1;i<=ws.columnCount;i++)v.push(plain(row.getCell(i).value));
+   if(String(v[0]).trim()=='م'){h=v;return}if(!h||!Number(v[0]))return;
+   const g=n=>{const i=h.findIndex(x=>String(x).startsWith(n));return i<0?'':v[i]};
+   const d={};h.forEach((k,i)=>{if(k&&k!='م')d[k]=v[i]});
+   const key=g('رقم العداد')+'|'+g('الاسم');
+   if(extra){if(!v.join(' ').includes('قانوني')||keys.has(key))return}else keys.add(key);
+   let id=[g('الفئة'),g('كود المشترك')||g('رقم العداد'),g('حساب')||g('مرجع'),g('فرعي'),g('الاسم')].join('-');
+   seen[id]=(seen[id]||0)+1;id+='#'+seen[id];
+   const unit=extra?g('الوحدة المحلية'):ws.name,o=old.get(id);
+   out.push({id,d,cat:g('الفئة'),name:String(g('الاسم')),serial:String(g('رقم العداد')),prev:o?.h?.length?o.prev:g('الحالية'),avg:g('الاستهلاك'),
+    h:o?.h,unit:o?.moved?o.unit:unit,moved:o?.moved,r:o?.r||{},t:o?.t||Date.now(),dirty:1});
+  });}
+ if(!out.length)throw Error('لم أجد عدادات في الملف');
+ const ids=new Set(out.map(m=>m.id));out.push(...M.filter(m=>m.isNew||((done(m)||m.h)&&!ids.has(m.id))));
+ const tx=db.transaction('m','readwrite'),s=tx.objectStore('m');s.clear();out.forEach(m=>s.put(m));
+ await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=no});M=out;
+}
+const norm=s=>String(s??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u0652ـ]/g,'').toLowerCase().trim();
+function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(c[j-1]+1,p[j]+1,p[j-1]+(a[i-1]==b[j-1]?0:1));p=c}return p[b.length]}
+const grams=s=>{const t=s.replace(/\s+/g,'');return new Set([...t].slice(1).map((c,i)=>t[i]+c))};
+function score(m,q){const num=/^\d+$/.test(q);
+ if(num)return Math.max(0,...[m.serial,m.r.serial,m.d['كود المشترك'],m.r.code].map(norm).filter(Boolean).map(x=>x==q?100:q.length>=3&&x.includes(q)?85:q.length>=4?Math.round(100*(1-lev(q,x)/Math.max(q.length,x.length))):0));
+ const n=norm(m.name);if(n==q)return 100;if(q.split(/\s+/).every(w=>n.includes(w)))return 90;
+ const a=grams(q),b=grams(n);return Math.round(180*[...a].filter(g=>b.has(g)).length/(a.size+b.size||1))}
+let pre='';
+const btn=(m,extra='')=>`<button style="width:100%;margin-bottom:6px" class="tile meter ${done(m)?'done':''}" onclick="location.hash='m/${encodeURIComponent(m.id).replace(/'/g,'%27')}'">${esc(m.name)}<small>${esc(m.serial)} | ${esc(m.d['البلد'])}${done(m)?' | '+m.r.status:''}${lastAt(m)?' | آخر مرور '+day(lastAt(m)):''}${tips(m).length?' ⚠':''}${extra}</small></button>`;
+function find(unit,raw){const q=norm(raw),box=$('#found');if(q.length<2){box.innerHTML='';return}
+ const hits=M.map(m=>({m,s:score(m,q)})).filter(x=>x.s>=60).sort((a,b)=>b.s-a.s||(b.m.unit==unit)-(a.m.unit==unit));
+ const part=(t,l)=>l.length?`<h3>${t}</h3>`+l.slice(0,8).map(x=>btn(x.m,` | ${x.m.unit} | ${x.m.cat} | ${x.s==100?'مطابق':'تشابه '+x.s+'%'}`)).join(''):'';
+ const exact=hits.some(x=>x.s==100);
+ box.innerHTML=(exact?'':`<p class="tips">${hits.length?'مش متسجل بالظبط، دي أقرب النتائج. راجعها قبل ما تضيف.':'مش متسجل عندك في أي وحدة محلية.'}</p>`)+part('في '+unit,hits.filter(x=>x.m.unit==unit))+part('في وحدات محلية تانية',hits.filter(x=>x.m.unit!=unit))+(exact?'':'<button class="p" id="addq">➕ أضف عداد جديد</button>');
+ if(!exact)$('#addq').onclick=()=>{pre=raw.trim();location.hash='n/'+encodeURIComponent(unit)}}
+const day=t=>new Date(t).toLocaleDateString('ar-EG');
+const lastAt=m=>done(m)?m.r.at:m.h?.at(-1)?.at;
+// مقارنة الفترات: الأيام ومتوسط الاستهلاك اليومي
+function periods(m){const all=[...(m.h||[]),...(done(m)?[{...m.r,cons:judge(m).c}]:[])];
+ return all.map((x,i)=>{const days=i?Math.max(1,Math.round((x.at-all[i-1].at)/864e5)):'';return{...x,days,daily:days&&x.cons!=null?+(x.cons/days).toFixed(2):''}})}
+function history(m){const p=periods(m);if(!p.length)return'';const [a,b]=[p.at(-2),p.at(-1)];
+ const cmp=a&&a.daily!==''&&b.daily!==''?`<p class="res">المتوسط اليومي: ${b.daily} مقابل ${a.daily} الفترة اللي قبلها${a.daily>0?' ('+Math.round((b.daily-a.daily)*100/a.daily)+'%)':''}</p>`:'';
+ return`<h3>سجل المرورات</h3><div style="overflow-x:auto"><table border="1" cellpadding="5" style="border-collapse:collapse;width:100%"><tr><th>التاريخ<th>القراءة<th>الاستهلاك<th>الأيام<th>يومي<th>الحالة</tr>${p.map(x=>`<tr><td>${day(x.at)}<td>${esc(x.reading)}<td>${x.cons??''}<td>${x.days}<td>${x.daily}<td>${esc(x.status)}</tr>`).join('')}</table></div>${cmp}`}
+// أرشفة المرور الحالي وبدء مرور جديد
+async function newVisit(m){if(!confirm('هيتحفظ المرور الحالي في السجل وتبدأ مرور جديد. تكمل؟'))return;
+ const r=m.r,ph=await getPhoto(m.id);(m.h=m.h||[]).push({at:r.at,reading:r.reading??'',cons:judge(m).c,status:r.status,url:r.url});
+ if(ph){await req(store('p',1).put(ph,m.id+'@'+r.at));await req(store('p',1).delete(m.id))}
+ if(r.reading!=null&&r.reading!=='')m.prev=+r.reading;
+ m.r={fix:r.fix,solved:r.solved,serial:r.serial,code:r.code,k:r.k,note:r.note,lat:r.lat,lng:r.lng,acc:r.acc};await save(m);meter(m)}
+const clean=x=>String(x??'').replace(/•\s*/g,'').trim();
+function fileNotes(m){const d=m.d,t=[];
+ if(d['الحالة']&&d['الحالة']!='سليم')t.push('حالة السجل: '+d['الحالة']);
+ if(d['المشكلة / الشك'])t.push(clean(d['المشكلة / الشك']));
+ if(d['قبل التعديل']||d['بعد التعديل'])t.push('اتعدل في الكشف من: '+clean(d['قبل التعديل'])+'\nإلى: '+clean(d['بعد التعديل'])+(d['بناءً على إيه']?'\nبناءً على: '+clean(d['بناءً على إيه']):''));
+ if(d['ملحوظات'])t.push('ملحوظة: '+clean(d['ملحوظات']));
+ return t}
+function tips(m){const t=fileNotes(m),d=m.d;
+ if(!isCard(m)&&m.avg===0)t.push('استهلاك آخر مرة صفر: تأكد إن العداد شغال ومفيش توصيل خارجه.');
+ if(d['أشهر لم يشحن']>24)t.push('كارت مشحنش من '+d['أشهر لم يشحن']+' شهر: راجع التوصيل.');
+ return t}
+function judge(m){const r=m.r;if(isCard(m)||r.reading===''||r.reading==null)return{};
+ if(m.prev==='')return{v:'لا توجد قراءة سابقة'};
+ const diff=r.reading-m.prev,c=diff*(Number(r.k)||1),a=Number(m.avg);
+ const v=diff<0?'غير مقبولة: أقل من السابقة':c==0?'ثابتة: راجع العداد':!a?'لا يوجد متوسط للمقارنة: راجع':c>=a*.5&&c<=a*1.5?'مقبولة: قريبة من المتوسط':'بعيدة عن المتوسط: راجع';
+ return{diff,c,v}}
+const match=m=>!m.r.serial?'':m.r.serial.trim()==m.serial?'مطابق':'غير مطابق';
+const done=m=>!!m.r.status;
+const isCard=m=>m.cat=='كارت'||!!m.card,inCat=(m,c)=>c=='كارت'?isCard(m):m.cat==c;
+const prog=a=>{const n=a.filter(done).length;return{n,all:a.length,p:a.length?Math.floor(n*100/a.length):0}};
+const tile=(href,label,a)=>{const p=prog(a);return`<button class="tile ${p.all&&p.n==p.all?'done':p.n?'part':''}" onclick="location.hash='${href}'">${label}<small>${p.n} من ${p.all} (${p.p}%)</small><div class="bar"><i style="width:${p.p}%"></i></div></button>`};
+function header(t){$('#title').textContent=t;const p=prog(M),today=M.filter(m=>m.r.at&&new Date(m.r.at).toDateString()==new Date().toDateString()).length,goal=+localStorage.goal||30;
+ $('#bar').style.width=p.p+'%';$('#stat').textContent=`خلصت ${p.n} وباقي ${p.all-p.n} | هدف النهارده ${today}/${goal}${today>=goal?' 🏆 حققت الهدف':''} | ${navigator.onLine?'متصل':'بدون نت'}`}
+
+function render(){const [pg,a,b]=location.hash.slice(1).split('/').map(decodeURIComponent),v=$('#v');scrollTo(0,0);
+ if(pg=='set'||!M.length)return settings();
+ if(pg=='m'){cur=M.find(m=>m.id==a);if(cur)return meter(cur)}
+ if(pg=='n')return addForm(a);
+ if(pg=='u'){const all=M.filter(m=>m.unit==a);header(a);
+  if(!b){v.innerHTML='<div class="grid">'+CATS.map(c=>tile(`u/${encodeURIComponent(a)}/${c}`,c,all.filter(m=>inCat(m,c)))).join('')+'</div><input id="s" placeholder="🔍 ابحث برقم الشاسيه أو كود المشترك أو الاسم"><div id="found"></div><p><button class="p" id="add">➕ إضافة عداد جديد</button></p>';$('#add').onclick=()=>{pre='';location.hash='n/'+encodeURIComponent(a)};$('#s').oninput=e=>{sessionStorage.q=e.target.value;find(a,e.target.value)};$('#s').value=sessionStorage.q||'';find(a,$('#s').value);return}
+  header(a+' - '+b);const list=all.filter(m=>inCat(m,b));
+  v.innerHTML='<input id="q" placeholder="ابحث بالاسم أو رقم العداد أو العنوان"><label><input type="checkbox" id="w" style="width:auto"> اللي عليهم ملاحظات بس</label><div id="l"></div>';
+  const draw=()=>{const q=$('#q').value;$('#l').innerHTML=list.filter(m=>(m.name+m.serial+m.d['العنوان']+m.d['العنوان (قراءة آلية)']).includes(q)&&(!$('#w').checked||tips(m).length)).sort((x,y)=>done(x)-done(y)).map(m=>btn(m)).join('')||'لا توجد عدادات'};
+  $('#q').oninput=$('#w').onchange=draw;return draw()}
+ header('خريطة مركز السنبلاوين');
+ v.innerHTML=routeBox()+'<div class="map"><img src="map.png" alt="خريطة المركز">'+UNITS.map(u=>{const p=prog(M.filter(m=>m.unit==u));return`<button class="pin ${p.all&&p.n==p.all?'done':''}" style="left:${POS[u][0]/8.39}%;top:${POS[u][1]/6.8}%;${p.n&&p.n<p.all?'background:#f7925f':''}" onclick="location.hash='u/${encodeURIComponent(u)}'">${u} ${p.p}%</button>`}).join('')+'</div><div class="grid">'+[...new Set([...UNITS,...M.map(m=>m.unit)])].map(u=>tile('u/'+encodeURIComponent(u),u,M.filter(m=>m.unit==u))).join('')+'</div>'}
+
+function addForm(unit){header('عداد جديد - '+unit);
+ const f=(id,l,num)=>`<label>${l}<input id="${id}" ${num?'type="number" step="any" inputmode="decimal"':''}></label>`;
+ $('#v').innerHTML=`<label>الفئة<select id="cat"><option value="">اختار</option>${CATS.filter(c=>c!='كارت').map(c=>`<option>${c}</option>`).join('')}<option value="كارت">كارت فقط (من غير فئة)</option></select></label>
+ <label><input type="checkbox" id="card" style="width:auto"> العداد ده كارت</label><br>
+ ${f('name','اسم المشترك')}${f('adr','العنوان')}${f('serial','رقم العداد / الشاسيه')}${f('code','كود المشترك')}${f('k','ثابت القياس (لو ليه)',1)}${f('prev','آخر قراءة معروفة (لو فيه)',1)}${f('act','النشاط')}
+ <button class="p" id="ok">حفظ وفتح العداد</button>`;
+ if(pre)$(/^[\d٠-٩]+$/.test(pre)?'#serial':'#name').value=pre;pre='';
+ $('#ok').onclick=async()=>{const g=i=>$('#'+i).value.trim(),cat=g('cat'),serial=g('serial');
+  if(!cat||!g('name'))return alert('اختار الفئة واكتب الاسم');
+  const same=serial&&M.find(m=>m.serial==serial||m.r.serial==serial);
+  if(same&&!confirm('الرقم ده مسجل باسم '+same.name+' في '+same.unit+'. تضيفه برضه؟'))return;
+  $('#ok').disabled=true;
+  const m={id:'new-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),isNew:1,unit,cat,card:$('#card').checked,name:g('name'),serial,prev:g('prev')===''?'':+g('prev'),avg:'',
+   d:{'العنوان':g('adr'),'كود المشترك':g('code'),'ثابت القياس':g('k'),'النشاط':g('act')},r:{k:g('k')}};
+  await save(m);M.push(m);location.replace('#m/'+encodeURIComponent(m.id))}}
+
+function routeBox(){const R=JSON.parse(localStorage.route||'[]'),today=new Date().toLocaleDateString('en-CA');
+ const next=R.map(x=>x.date).filter(d=>d>=today).sort()[0],list=R.filter(x=>x.date==next);
+ const last=M.filter(m=>m.r.at).sort((a,b)=>b.r.at-a.r.at).slice(0,3);
+ return(next?`<h3>${next==today?'خط سير النهارده':'خط السير الجاي'}: ${list[0].day} ${next}</h3><div class="grid">${list.map(x=>tile('u/'+encodeURIComponent(x.unit),x.o+'. '+x.unit+' (منطقة '+x.zone+')',M.filter(m=>m.unit==x.unit))).join('')}</div>`:'')+(last.length?'<h3>آخر عدادات كنت عندها</h3>'+last.map(m=>btn(m,' | '+m.unit)).join(''):'')}
+
+async function meter(m){header(m.name);const r=m.r,v=$('#v'),photo=await getPhoto(m.id),card=isCard(m);
+ const inp=(k,l,type='text')=>`<label>${l}<input data-k="${k}" type="${type}" ${type=='number'?'inputmode="decimal" step="any"':''} value="${esc(r[k])}"></label>`;
+ v.innerHTML=(tips(m).length?`<div class="tips"><b>⚠ خد بالك</b>${tips(m).map(x=>`<p style="white-space:pre-line">${esc(x)}</p>`).join('')}</div>
+ <label>الملاحظة بعد تعديلك<textarea rows="4" data-k="fix">${esc(r.fix??fileNotes(m).join('\n'))}</textarea></label>
+ <label>نتيجة الملاحظة<select data-k="solved">${['','اتحلت','لسه محتاجة مراجعة','الملاحظة غلط'].map(s=>`<option value="${s}" ${r.solved==s?'selected':''}>${s||'لسه ما اتحددتش'}</option>`).join('')}</select></label>`:'')+
+ history(m)+(done(m)?'<button id="nv">🔁 بدء مرور جديد</button>':'')+
+ `<details><summary>بيانات العداد من الملف</summary>${Object.entries(m.d).map(([k,x])=>`<div>${esc(k)}: <b>${esc(x)}</b></div>`).join('')}</details>
+ <p>1. صورة العداد</p><input type="file" accept="image/*" capture="environment" id="cam">${photo?`<img class="ph" src="${photo}">`:''}
+ ${inp('serial','2. رقم الشاسيه على الطبيعة (المسجل: '+esc(m.serial||'لا يوجد')+')')}<div class="res" id="sm"></div>
+ ${inp('reading',card?'3. القراءة أو الرصيد الظاهر':'3. القراءة الحالية (السابقة: '+esc(m.prev)+'، الاستهلاك: '+esc(m.avg)+')','number')}
+ ${inp('code','كود المشترك الصحيح، لو غلط أو ناقص (المسجل: '+esc(m.d['كود المشترك']||'لا يوجد')+')')}
+ ${inp('k','ثابت القياس، لو ليه ثابت (المسجل: '+esc(m.d['ثابت القياس']||'لا يوجد')+')','number')}<div class="res" id="rd"></div>
+ <label>4. الحالة<select data-k="status"><option value="">لسه ما اتحددتش</option>${ST.map(s=>`<option ${r.status==s?'selected':''}>${s}</option>`).join('')}</select></label>
+ <label>ملاحظاتي<textarea data-k="note">${esc(r.note)}</textarea></label>
+ <button class="p" id="gps">حدد موقعي</button><div id="loc"></div>
+ <label>نقل لوحدة محلية<select id="mv">${[...new Set([m.unit,...UNITS])].map(u=>`<option ${u==m.unit?'selected':''}>${u}</option>`).join('')}</select></label>`;
+ if($('#nv'))$('#nv').onclick=()=>newVisit(m);
+ const show=()=>{const j=judge(m);$('#sm').textContent=match(m);$('#rd').textContent=j.v?(j.diff!=null?`الفرق ${j.diff} | الاستهلاك ${j.c} | `:'')+j.v:''};show();
+ const loc=()=>{if(r.lat)$('#loc').innerHTML=`<p>${r.lat}, ${r.lng} (دقة ${r.acc} م)</p>`+(navigator.onLine?`<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${r.lng-.003},${r.lat-.002},${+r.lng+.003},${+r.lat+.002}&marker=${r.lat},${r.lng}"></iframe>`:'<p>الإحداثيات اتحفظت، والمعاينة على الخريطة تظهر مع النت.</p>')};loc();
+ v.querySelectorAll('[data-k]').forEach(e=>e.oninput=()=>{const k=e.dataset.k;
+  if(k=='status'&&e.value==ST[0]){getPhoto(m.id).then(p=>{if(!p){alert('صوّر العداد الأول');e.value=r.status||''}else if(r.reading==null||r.reading===''){alert('أدخل القراءة الأول');e.value=r.status||''}else set()})}else set();
+  function set(){r[k]=e.value;r.at=Date.now();save(m);show();header(m.name)}});
+ $('#cam').onchange=async e=>{const f=e.target.files[0];if(!f)return;const im=await createImageBitmap(f),s=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  await req(store('p',1).put(c.toDataURL('image/jpeg',.65),m.id));r.newPhoto=1;await save(m);meter(m)};
+ $('#gps').onclick=()=>{$('#loc').textContent='جاري تحديد الموقع…';navigator.geolocation.getCurrentPosition(p=>{r.lat=p.coords.latitude.toFixed(6);r.lng=p.coords.longitude.toFixed(6);r.acc=Math.round(p.coords.accuracy);save(m);loc()},()=>$('#loc').textContent='تعذر تحديد الموقع: شغّل الـ GPS واسمح للتطبيق.',{enableHighAccuracy:true,timeout:30000})};
+ $('#mv').onchange=e=>{m.unit=e.target.value;m.moved=1;save(m)}}
+
+const changed=(before,now)=>{const n=String(now??'').trim();return n&&n!==String(before??'').trim()?n:''};
+const row=m=>{const r=m.r,j=judge(m),code=m.d['كود المشترك']??'',k0=m.d['ثابت القياس']??'',p=periods(m),before=m.h?.at(-1),s1=changed(m.serial,r.serial),c1=changed(code,r.code),k1=changed(k0,r.k);return{'المعرف':m.id,...Object.fromEntries(Object.entries(m.d).map(([k,x])=>['الملف: '+k,x])),'الوحدة المحلية':m.unit,'الفئة':m.cat,'الاسم':m.name,'العنوان':m.d['العنوان']??m.d['العنوان (قراءة آلية)']??'','رقم العداد المسجل':m.serial,'رقم العداد بعد التعديل':s1,'كود المشترك قبل التعديل':code,'كود المشترك بعد التعديل':c1,'ثابت القياس قبل التعديل':k0,'ثابت القياس بعد التعديل':k1,'اللي اتعدل':[s1&&'رقم العداد',c1&&'كود المشترك',k1&&'ثابت القياس'].filter(Boolean).join('، '),'عداد جديد':m.isNew?'نعم':'','كارت':isCard(m)?'نعم':'لا','تم المرور':done(m)?'نعم':'لا','الحالة':r.status||'','تاريخ المرور':r.at?new Date(r.at).toLocaleString('ar-EG'):'','رقم العداد على الطبيعة':r.serial||'','المطابقة':match(m),'القراءة السابقة':m.prev,'القراءة الحالية':r.reading??'','ثابت القياس':r.k||'','الفرق':j.diff??'','الاستهلاك':j.c??'','متوسط الاستهلاك':m.avg,'التقييم':j.v||'','ملاحظات':r.note||'','رقم العداد الفعلي':r.serial||'','القراءة الفعلية':r.reading??'','الملاحظة بعد التعديل':r.fix??'','نتيجة الملاحظة':r.solved||'','الموقع':r.lat?r.lat+','+r.lng:'','X':r.lng||'','Y':r.lat||'','رابط الصورة':r.url||'','تاريخ آخر مرور':lastAt(m)?day(lastAt(m)):'','تاريخ المرور السابق':before?day(before.at):'','قراءة المرور السابق':before?.reading??'','استهلاك المرور السابق':before?.cons??'','أيام الفترة':done(m)?p.at(-1).days:'','المتوسط اليومي':done(m)?p.at(-1).daily:'','سجل المرورات':p.map(x=>day(x.at)+': '+x.reading+' ('+x.status+')').join(' | ')}};
+async function exportXlsx(){const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('المرور',{views:[{rightToLeft:true,state:'frozen',ySplit:1}]});
+ const H=Object.keys(row(M[0]));ws.columns=[...H,'الصورة'].map(h=>({header:h,width:h=='المعرف'?8:18}));ws.getRow(1).font={bold:true};
+ for(const m of M){const x=ws.addRow(Object.values(row(m))),p=await getPhoto(m.id);if(p){x.height=90;ws.addImage(wb.addImage({base64:p,extension:'jpeg'}),{tl:{col:H.length,row:x.number-1},ext:{width:120,height:115}})}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.download='مرور_السنبلاوين_'+new Date().toISOString().slice(0,10)+'.xlsx';a.click()}
+
+let busy=false;
+async function sync(){const url=localStorage.url,key=localStorage.key;if(!url||busy||!navigator.onLine)return;busy=true;
+ const post=async b=>{const j=await(await fetch(url,{method:'POST',body:JSON.stringify({key,...b})})).json();if(j.error)throw Error(j.error);return j};
+ try{let q;while((q=M.filter(m=>m.dirty).slice(0,40)).length){
+   const one=q.find(m=>m.r.newPhoto);if(one)q=[one];
+   const times=q.map(m=>m.t),res=await post({rows:q.map(row),times,photo:one?await getPhoto(one.id):null});
+   for(let i=0;i<q.length;i++){const m=q[i];if(one){m.r.url=res.url;delete m.r.newPhoto}if(m.t==times[i]&&!one)m.dirty=0;await req(store('m',1).put(m))}}
+  const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};
+  for(const s of (await post({pull:1})).rows){const m=M.find(x=>x.id==s['المعرف']);if(!m||m.dirty||!(s.t>m.t))continue;
+   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['الوحدة المحلية']!=m.unit){m.unit=s['الوحدة المحلية'];m.moved=1}m.t=s.t;await req(store('m',1).put(m))}
+  localStorage.last=new Date().toLocaleString('ar-EG');
+ }catch(e){console.warn(e);localStorage.last='فشلت المزامنة: '+e.message}busy=false}
+
+function settings(){header('الإعدادات');$('#v').innerHTML=`<p>ملف العدادات (Excel)</p><input type="file" id="f" accept=".xlsx">
+ <label>هدف اليوم<input id="goal" type="number" value="${esc(localStorage.goal||30)}"></label>
+ <label>رابط Google Apps Script<input id="url" dir="ltr" value="${esc(localStorage.url)}"></label><label>كلمة سر المزامنة<input id="key" type="password" value="${esc(localStorage.key)}"></label>
+ <button class="p" id="sy">زامن دلوقتي</button> <button id="ex">نزّل شيت Excel بالصور</button><p id="msg">${esc(localStorage.last)}</p>`;
+ $('#f').onchange=async e=>{$('#msg').textContent='جاري التحميل…';try{await importXlsx(e.target.files[0]);location.hash='';render()}catch(x){$('#msg').textContent=x.message}};
+ ['goal','url','key'].forEach(k=>$('#'+k).onchange=e=>localStorage[k]=e.target.value.trim());
+ $('#sy').onclick=async()=>{$('#msg').textContent='جاري المزامنة…';await sync();$('#msg').textContent=localStorage.last||'ضيف الرابط الأول'};
+ $('#ex').onclick=()=>M.length?exportXlsx():alert('حمّل ملف العدادات الأول')}
+
+const o=indexedDB.open('meters',1);o.onupgradeneeded=()=>{o.result.createObjectStore('m',{keyPath:'id'});o.result.createObjectStore('p')};
+o.onsuccess=async()=>{db=o.result;M=await req(store('m').getAll());render();sync()};
+onhashchange=render;ononline=sync;setInterval(sync,60000);navigator.storage?.persist?.();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
