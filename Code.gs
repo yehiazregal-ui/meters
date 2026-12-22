@@ -3,6 +3,13 @@ function sheet_() { const s = SpreadsheetApp.getActive(); return s.getSheetByNam
 function doPost(e) {
   const b = JSON.parse(e.postData.contents);
   if (b.key !== KEY) return out_({error: 'كلمة السر غلط'});
+  if (b.master) {
+    const book = SpreadsheetApp.getActive(), tz = book.getSpreadsheetTimeZone();
+    return out_({sheets: book.getSheets().filter(s => s.getName() !== 'المرور').map(s => ({
+      name: s.getName(),
+      rows: s.getDataRange().getValues().map(r => r.map(v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v))
+    }))});
+  }
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
   try {
     const sh = sheet_(), data = sh.getDataRange().getValues();

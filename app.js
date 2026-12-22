@@ -7,12 +7,12 @@ const save=m=>{m.t=Date.now();m.dirty=1;return req(store('m',1).put(m))};
 const getPhoto=id=>req(store('p').get(id));
 const plain=v=>v instanceof Date?v.toISOString().slice(0,10):v&&typeof v=='object'?(v.result??v.text??(v.richText||[]).map(x=>x.text).join('')):v??'';
 
-async function importXlsx(file){
- const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
- const old=new Map(M.map(m=>[m.id,m])),out=[],seen={},keys=new Set();
- for(const ws of wb.worksheets){if(ws.name=='الملخص')continue;
-  if(ws.name=='خط السير'){const R=[];ws.eachRow(row=>{const v=i=>plain(row.getCell(i).value);if(Number(v(1)))R.push({date:v(3),day:v(2),o:v(4),unit:v(5),zone:v(7),n:v(8)})});localStorage.route=JSON.stringify(R);continue}const extra=ws.name=='عدادات غير مؤكدة';let h=null;
-  ws.eachRow(row=>{const v=[];for(let i=1;i<=ws.columnCount;i++)v.push(plain(row.getCell(i).value));
+async function importSheets(sheets){
+ const old=new Map(M.map(m=>[m.id,m])),byRow=new Map(M.map(m=>[m.row,m])),out=[],seen={},keys=new Set();
+ for(const ws of sheets){
+if(ws.name=='الملخص')continue;
+  if(ws.name=='خط السير'){const R=[];ws.rows.forEach(row=>{const v=i=>row[i-1];if(Number(v(1)))R.push({date:v(3),day:v(2),o:v(4),unit:v(5),zone:v(7),n:v(8)})});localStorage.route=JSON.stringify(R);continue}const extra=ws.name=='عدادات غير مؤكدة';let h=null;
+  ws.rows.forEach(v=>{
    if(String(v[0]).trim()=='م'){h=v;return}if(!h||!Number(v[0]))return;
    const g=n=>{const i=h.findIndex(x=>String(x).startsWith(n));return i<0?'':v[i]};
    const d={};h.forEach((k,i)=>{if(k&&k!='م')d[k]=v[i]});
@@ -20,11 +20,13 @@ async function importXlsx(file){
    if(extra){if(!v.join(' ').includes('قانوني')||keys.has(key))return}else keys.add(key);
    let id=[g('الفئة'),g('كود المشترك')||g('رقم العداد'),g('حساب')||g('مرجع'),g('فرعي'),g('الاسم')].join('-');
    seen[id]=(seen[id]||0)+1;id+='#'+seen[id];
-   const unit=extra?g('الوحدة المحلية'):ws.name,o=old.get(id);
-   out.push({id,d,cat:g('الفئة'),name:String(g('الاسم')),serial:String(g('رقم العداد')),prev:o?.h?.length?o.prev:g('الحالية'),avg:g('الاستهلاك'),
-    h:o?.h,unit:o?.moved?o.unit:unit,moved:o?.moved,r:o?.r||{},t:o?.t||Date.now(),dirty:1});
+   const row=ws.name+'|'+v[0];let o=old.get(id);
+   if(!o){const x=byRow.get(row);if(x&&(x.name==String(g('الاسم'))||x.serial==String(g('رقم العداد')))){o=x;id=x.id}}
+   const unit=extra?g('الوحدة المحلية'):ws.name;
+   out.push({id,row,d,cat:g('الفئة'),name:String(g('الاسم')),serial:String(g('رقم العداد')),prev:o?.h?.length?o.prev:g('الحالية'),avg:g('الاستهلاك'),
+    h:o?.h,unit:o?.moved?o.unit:unit,moved:o?.moved,r:o?.r||{},t:o?.t||0,dirty:o?.dirty||0});
   });}
- if(!out.length)throw Error('لم أجد عدادات في الملف');
+ if(!out.length)throw Error('مفيش عدادات في الشيت: اتأكد إنك عملت Import لملف الإكسل');
  const ids=new Set(out.map(m=>m.id));out.push(...M.filter(m=>m.isNew||((done(m)||m.h)&&!ids.has(m.id))));
  const tx=db.transaction('m','readwrite'),s=tx.objectStore('m');s.clear();out.forEach(m=>s.put(m));
  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=no});M=out;
@@ -83,7 +85,7 @@ function header(t){$('#title').textContent=t;const p=prog(M),today=M.filter(m=>m
  $('#bar').style.width=p.p+'%';$('#stat').textContent=`خلصت ${p.n} وباقي ${p.all-p.n} | هدف النهارده ${today}/${goal}${today>=goal?' 🏆 حققت الهدف':''} | ${navigator.onLine?'متصل':'بدون نت'}`}
 
 function render(){const [pg,a,b]=location.hash.slice(1).split('/').map(decodeURIComponent),v=$('#v');scrollTo(0,0);
- if(pg=='set'||!M.length)return settings();
+ if(!M.length)return login();if(pg=='set')return settings();
  if(pg=='m'){cur=M.find(m=>m.id==a);if(cur)return meter(cur)}
  if(pg=='n')return addForm(a);
  if(pg=='u'){const all=M.filter(m=>m.unit==a);header(a);
@@ -151,7 +153,7 @@ async function exportXlsx(){const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.download='مرور_السنبلاوين_'+new Date().toISOString().slice(0,10)+'.xlsx';a.click()}
 
 let busy=false;
-async function sync(){const url=localStorage.url,key=localStorage.key;if(!url||busy||!navigator.onLine)return;busy=true;
+async function sync(){const url=SCRIPT_URL,key=localStorage.key;if(!url||busy||!navigator.onLine)return;busy=true;
  const post=async b=>{const j=await(await fetch(url,{method:'POST',body:JSON.stringify({key,...b})})).json();if(j.error)throw Error(j.error);return j};
  try{let q;while((q=M.filter(m=>m.dirty).slice(0,40)).length){
    const one=q.find(m=>m.r.newPhoto);if(one)q=[one];
@@ -159,20 +161,28 @@ async function sync(){const url=localStorage.url,key=localStorage.key;if(!url||b
    for(let i=0;i<q.length;i++){const m=q[i];if(one){m.r.url=res.url;delete m.r.newPhoto}if(m.t==times[i]&&!one)m.dirty=0;await req(store('m',1).put(m))}}
   const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};
   for(const s of (await post({pull:1})).rows){const m=M.find(x=>x.id==s['المعرف']);if(!m||m.dirty||!(s.t>m.t))continue;
-   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['الوحدة المحلية']!=m.unit){m.unit=s['الوحدة المحلية'];m.moved=1}m.t=s.t;await req(store('m',1).put(m))}
+   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['الوحدة المحلية']!=m.unit){m.unit=s['الوحدة المحلية'];m.moved=1}m.t=s.t;if(s['Y']){m.r.lat=String(s['Y']);m.r.lng=String(s['X'])}if(m.r.status&&!m.r.at)m.r.at=s.t;await req(store('m',1).put(m))}
   localStorage.last=new Date().toLocaleString('ar-EG');
  }catch(e){console.warn(e);localStorage.last='فشلت المزامنة: '+e.message}busy=false}
 
-function settings(){header('الإعدادات');$('#v').innerHTML=`<p>ملف العدادات (Excel)</p><input type="file" id="f" accept=".xlsx">
- <label>هدف اليوم<input id="goal" type="number" value="${esc(localStorage.goal||30)}"></label>
- <label>رابط Google Apps Script<input id="url" dir="ltr" value="${esc(localStorage.url)}"></label><label>كلمة سر المزامنة<input id="key" type="password" value="${esc(localStorage.key)}"></label>
- <button class="p" id="sy">زامن دلوقتي</button> <button id="ex">نزّل شيت Excel بالصور</button><p id="msg">${esc(localStorage.last)}</p>`;
- $('#f').onchange=async e=>{$('#msg').textContent='جاري التحميل…';try{await importXlsx(e.target.files[0]);location.hash='';render()}catch(x){$('#msg').textContent=x.message}};
- ['goal','url','key'].forEach(k=>$('#'+k).onchange=e=>localStorage[k]=e.target.value.trim());
- $('#sy').onclick=async()=>{$('#msg').textContent='جاري المزامنة…';await sync();$('#msg').textContent=localStorage.last||'ضيف الرابط الأول'};
- $('#ex').onclick=()=>M.length?exportXlsx():alert('حمّل ملف العدادات الأول')}
+async function loadMaster(key){
+ const j=await(await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({key,master:1})})).json();
+ if(j.error)throw Error(j.error);
+ if(location.hash.startsWith('#m/')||location.hash.startsWith('#n/'))return;
+ await importSheets(j.sheets)}
+async function refresh(){if(!localStorage.key||!navigator.onLine)return;
+ try{await loadMaster(localStorage.key);await sync();if(!location.hash||location.hash=='#')render()}catch(e){localStorage.last='فشل التحديث: '+e.message}}
+function login(){header('مرور عدادات السنبلاوين');
+ $('#v').innerHTML=SCRIPT_URL.endsWith('/exec')?`<p>اكتب كلمة السر مرة واحدة بس على الموبايل ده.</p><input id="key" autocomplete="off"><button class="p" id="go">ادخل</button><p id="msg"></p>`:'<p class="tips">لسه رابط الشيت متحطش في ملف config.js</p>';
+ if($('#go'))$('#go').onclick=async()=>{const k=$('#key').value.trim();$('#msg').textContent='بحمّل العدادات…';
+  try{await loadMaster(k);localStorage.key=k;render();sync()}catch(e){$('#msg').textContent=e.message}}}
+function settings(){header('الإعدادات');$('#v').innerHTML=`<label>هدف اليوم<input id="goal" type="number" value="${esc(localStorage.goal||30)}"></label>
+ <button class="p" id="sy">حدّث من الشيت</button> <button id="ex">نزّل شيت Excel بالصور</button><p id="msg">${esc(localStorage.last)}</p>`;
+ $('#goal').onchange=e=>localStorage.goal=e.target.value;
+ $('#sy').onclick=async()=>{$('#msg').textContent='جاري التحديث…';await refresh();if($('#msg'))$('#msg').textContent=localStorage.last||''};
+ $('#ex').onclick=exportXlsx}
 
 const o=indexedDB.open('meters',1);o.onupgradeneeded=()=>{o.result.createObjectStore('m',{keyPath:'id'});o.result.createObjectStore('p')};
-o.onsuccess=async()=>{db=o.result;M=await req(store('m').getAll());render();sync()};
+o.onsuccess=async()=>{db=o.result;M=await req(store('m').getAll());render();refresh()};
 onhashchange=render;ononline=sync;setInterval(sync,60000);navigator.storage?.persist?.();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
