@@ -45,7 +45,7 @@ function drawQueue(){const box=$('#queue');if(!box)return;box.innerHTML=queue.le
    if(st==ST[0]&&(!it.file||rd===''))return alert('تمت القراءة محتاجة صورة وقراءة');
    if(done(m)&&!confirm('العداد ده متسجل قبل كده. تكتب فوقه؟'))return;
    q('.ok').disabled=true;
-   if(it.file){await req(store('p',1).put(await shrink(await it.file.get()),m.id));m.r.newPhoto=1}
+   if(it.file){const img=await shrink(await it.file.get());await req(store('p',1).put(img,m.id));m.r.newPhoto=1}
    Object.assign(m.r,{status:st,at:Date.now(),tech:it.who||''});if(rd!=='')m.r.reading=rd;
    if(it.text)m.r.note=[m.r.note,'الفني '+(it.who||'')+': '+it.text].filter(Boolean).join('\n');
    await save(m);localStorage.imported=JSON.stringify([...seenKeys(),it.key]);header('شغل الفنيين');drop()};
