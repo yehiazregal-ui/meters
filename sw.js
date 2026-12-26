@@ -1,5 +1,5 @@
 const F=['./','index.html','app.js','team.js','roles.js','report.js','config.js','exceljs.min.js','map.png','logo.png','manifest.json'];
-const V='v22';
+const V='v23';
 oninstall=e=>{skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(u=>new Request(u,{cache:'reload'})))))};
 onactivate=e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!=V).map(x=>caches.delete(x)))).then(()=>clients.claim()));
 // النت الأول (بمهلة 4 ثواني)، ولو مفيش نت من الكاش

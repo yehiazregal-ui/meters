@@ -224,10 +224,10 @@ addEventListener('contextmenu',e=>{if(e.target.closest('.meter,.tech,.tile[data-
 let ED=null;
 const OBS=['العداد سليم','الشاشة مطفية','العداد محروق','الأختام مفكوكة أو ناقصة','وصلة خارجية','المكان مهدوم','أرض فضاء','مغلق بصفة دائمة','النشاط متغير','العنوان غلط','محتاج تغيير عداد'];
 async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:real.unit,photos:{}};
- if(!isAdmin()&&done(real))return readOnly(real,await getPhoto(real.id));
+ if(!isAdmin()&&done(real))return readOnly(real);
  const m={...real,r:ED.r,unit:ED.unit},draftPhoto=x=>x in ED.photos?ED.photos[x]:getPhoto(m.id+x);if(m.r.toCard&&!m.r.conv)m.r.conv='كارت';const pc=await draftPhoto(':card'),ps=await draftPhoto(':spare'),photo=await draftPhoto('');header(m.name);const r=m.r,v=$('#v'),card=isCard(m);
  const inp=(k,l,type='text')=>`<label>${l}<input data-k="${k}" type="${type}" ${type=='number'?'inputmode="decimal" step="any"':''} value="${esc(r[k])}"></label>`;
- const pick=(x,data)=>`<div class="grid"><label class="tile btnl">📷 صوّر<input type="file" accept="image/*" capture="environment" data-ph="${x}" hidden></label><label class="tile btnl">🖼 من الاستوديو<input type="file" accept="image/*" data-ph="${x}" hidden></label></div>${data?`<div class="zoom"><img class="ph" src="${data}" onclick="this.classList.toggle('big')"></div><small>اضغط على الصورة للتكبير</small> <button data-del="${x}">🗑 امسح الصورة</button>`:''}`;
+ const pick=(x,data)=>`<div class="grid"><label class="tile btnl">📷 صوّر<input type="file" accept="image/*" capture="environment" data-ph="${x}" hidden></label><label class="tile btnl">🖼 من الاستوديو<input type="file" accept="image/*" data-ph="${x}" hidden></label></div>${data?photoHtml(real,x,data)+`<button data-del="${x}">🗑 امسح الصورة</button>`:ED.photos[x]!==null&&real.r['url'+x]&&real.r['url'+x]!='-'?`<div data-slot="${x}"></div>`:''}`;
  const sel=(k,l,opts)=>`<label>${l}<select data-k="${k}">${opts.map(([val,t])=>`<option value="${val}" ${(r[k]||'')==val?'selected':''}>${t}</option>`).join('')}</select></label>`;
  const T=tips(m);
  v.innerHTML=`${done(m)?'<p class="res">✅ محفوظ</p>':''}<p>صورة العداد</p>${pick('',photo)}
@@ -256,7 +256,7 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
  v.querySelectorAll('[data-obs]').forEach(c=>c.onchange=()=>r.obs=[...v.querySelectorAll('[data-obs]:checked')].map(x=>x.dataset.obs).join('، '));
  if($('#nv'))$('#nv').onclick=()=>newVisit(real);
  if(!isAdmin()){$('#mv').parentElement.remove();$('#act').remove();$('#um')?.remove();$('#nv')?.remove()}
- showFound(m);
+ showFound(m);fillSlots(real);
  const show=()=>{const j=judge(m);$('#sm').textContent=match(m);$('#cm').textContent=committee(m)=='نعم'?'🚨 محتاج لجنة '+reasons(m).join('، '):'';$('#rd').textContent=j.v?(j.diff!=null?`الفرق ${j.diff} | الاستهلاك ${j.c} | `:'')+j.v:''};show();
  const loc=()=>{if(r.lat)$('#loc').innerHTML=`<p>${r.lat}, ${r.lng} (دقة ${r.acc} م)</p>`+(navigator.onLine?`<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${r.lng-.003},${r.lat-.002},${+r.lng+.003},${+r.lat+.002}&marker=${r.lat},${r.lng}"></iframe>`:'')};loc();
  v.querySelectorAll('[data-k]').forEach(e=>e.oninput=()=>{const k=e.dataset.k;r[k]=e.type=='checkbox'?(e.checked?'1':''):e.value;if(k=='conv')r.toCard='';
@@ -267,12 +267,24 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
  if($('#act'))$('#act').onclick=()=>actions(real);
  if($('#um'))$('#um').onclick=async()=>{for(const x of M.filter(x=>x.merged==m.id)){x.merged='';await save(x)}meter(real);sync()};
  $('#ok').onclick=async()=>{$('#ok').disabled=true;try{
-   for(const [x,p] of Object.entries(ED.photos)){if(p){await req(store('p',1).put(p,m.id+x));r['newPhoto'+x]=1}else{await req(store('p',1).delete(m.id+x));delete r['newPhoto'+x];delete r['url'+x]}}
+   for(const [x,p] of Object.entries(ED.photos)){if(p){await req(store('p',1).put(p,m.id+x));r['newPhoto'+x]=1}else{await req(store('p',1).delete(m.id+x));delete r['newPhoto'+x];r['url'+x]='-'}}
    const t=M.find(x=>x.id==real.id)||real;if(ED.unit!=t.unit){t.unit=ED.unit;t.moved=1}r.saved=1;delete r.draft;if(!isAdmin()){r.techId=localStorage.me;r.tech=techName(r.techId)}r.at=Date.now();t.r=r;await save(t)}
   catch(x){$('#ok').disabled=false;return alert('الحفظ فشل: '+x.message)}ED=null;location.hash=listHash;sync()}}
 
 const changed=(before,now)=>{const n=String(now??'').trim();return n&&n!==String(before??'').trim()?n:''};
 const row=m=>{const r=m.r,j=judge(m),code=m.d['كود المشترك']??'',k0=m.d['ثابت القياس']??'',p=periods(m),before=m.h?.at(-1),s1=changed(m.serial,r.serial),c1=changed(code,r.code),k1=changed(k0,r.k);return{'المعرف':m.id,'مدمج في':m.merged||'',...Object.fromEntries(Object.entries(m.d).map(([k,x])=>['الملف: '+k,x])),'البلد':m.unit,'كود المنطقة':m.d['منطقة']??'','اليومية':m.d['يومية']??'','قري':qura(m),'الفئة':m.cat,'الاسم':m.name,'العنوان':m.d['العنوان']??m.d['العنوان (قراءة آلية)']??'','رقم العداد المسجل':m.serial,'رقم العداد بعد التعديل':s1,'كود المشترك قبل التعديل':code,'كود المشترك بعد التعديل':c1,'ثابت القياس قبل التعديل':k0,'ثابت القياس بعد التعديل':k1,'اللي اتعدل':[s1&&'رقم العداد',c1&&'كود المشترك',k1&&'ثابت القياس'].filter(Boolean).join('، '),'عداد جديد':m.isNew?'نعم':'','كارت':isCard(m)?'نعم':'لا','تم المرور':done(m)?'نعم':'لا','الحالة':r.status||'','تاريخ المرور':r.at?new Date(r.at).toLocaleString('ar-EG'):'','رقم العداد على الطبيعة':r.serial||'','المطابقة':match(m),'القراءة السابقة':m.prev,'القراءة الحالية':r.reading??'','ثابت القياس':r.k||'','الفرق':j.diff??'','الاستهلاك':j.c??'','متوسط الاستهلاك':m.avg,'التقييم':j.v||'','الملاحظة (اختيارات)':r.obs||'','ملاحظات':r.note||'','الفني':r.tech||'','كود الفني':r.techId||'','مقروء':r.seen||'','مسند لفني':r.to||'','رقم العداد الفعلي':r.serial||'','القراءة الفعلية':r.reading??'','الملاحظة بعد التعديل':r.fix??'','نتيجة الملاحظة':r.solved||'','الموقع':r.lat?r.lat+','+r.lng:'','X':r.lng||'','Y':r.lat||'','رابط الصورة':r.url||'','المرحلة':GN[grp(m)],'محتاج لجنة':committee(m),'سبب اللجنة':reasons(m).join('، '),'نوع التحويل':r.conv||'','رقم العداد الجديد':r.cardNo||'','كود العداد الجديد':r.cardCode||'','قراءة أو رصيد العداد الجديد':r.cardBal||'','رقم الشريحة':r.sim||'','رابط صورة العداد الجديد':r['url:card']||'','عداد احتياطي':r.spare?'نعم':'','رقم العداد التاني':r.spareNo||'','بيانات العداد التاني من الشيت':r.spareNo&&lookup(m,r.spareNo)?info(lookup(m,r.spareNo)):'','قراءة العداد التاني':r.spareRead||'','رابط صورة الاحتياطي':r['url:spare']||'','التكرار':r.dup||'','نفس رقم العداد':where(sameSerial(m)),'نفس الاسم':where(sameName(m)),'تاريخ آخر مرور':lastAt(m)?day(lastAt(m)):'','تاريخ المرور السابق':before?day(before.at):'','قراءة المرور السابق':before?.reading??'','استهلاك المرور السابق':before?.cons??'','أيام الفترة':done(m)?p.at(-1).days:'','المتوسط اليومي':done(m)?p.at(-1).daily:'','سجل المرورات':p.map(x=>day(x.at)+': '+x.reading+' ('+x.status+')').join(' | ')}};
+async function syncUrls(m,s){let n=0;for(const [x,col] of Object.entries(PH)){const u=s[col];
+  if(u&&u!==m.r['url'+x]&&!m.r['newPhoto'+x]){m.r['url'+x]=u;await req(store('p',1).delete(m.id+x));n++}}
+ if(n)await req(store('m',1).put(m));return n}
+// تنزيل الصور الناقصة في الخلفية علشان تظهر حتى من غير نت
+let fetching=false;
+async function prefetch(){if(fetching||!navigator.onLine||!localStorage.pass)return;fetching=true;
+ try{const have=new Set(await req(store('p').getAllKeys()));for(const m of M)for(const x of Object.keys(PH)){const u=m.r['url'+x];if(u&&u!='-'&&!have.has(m.id+x)){if(!navigator.onLine)return;await photoFor(m,x)}}}finally{fetching=false}}
+addEventListener('click',e=>{const b=e.target.closest('[data-dl]');if(!b)return;const m=M.find(x=>x.id==b.dataset.id),a=document.createElement('a');
+ a.href=b.closest('.photo').querySelector('img').src;a.download=[m.name,m.serial,m.unit,{':card':'العداد الجديد',':spare':'الاحتياطي'}[b.dataset.dl]].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g,'-')+'.jpg';a.click()});
+const photoHtml=(m,x,data)=>data?`<div class="photo"><div class="zoom"><img class="ph" src="${data}" onclick="this.classList.toggle('big')"></div><button data-dl="${x}" data-id="${esc(m.id)}">⬇ حمّل الصورة</button></div>`:'';
+// لو الصورة متصورة من جهاز تاني: اعرض مكانها ونزّلها
+function fillSlots(m){document.querySelectorAll('[data-slot]').forEach(async el=>{const x=el.dataset.slot;el.textContent=navigator.onLine?'⏳ بنزّل الصورة…':'الصورة هتظهر لما يكون فيه نت.';const p=await photoFor(m,x);if(p)el.innerHTML=photoHtml(m,x,p)+(ED?.id==m.id&&!done(m)?'':'');else if(navigator.onLine)el.textContent='تعذر تنزيل الصورة.'})}
 let busy=false;
 async function sync(){const url=SCRIPT_URL,key=localStorage.pass;if(!url||busy||!navigator.onLine)return;busy=true;
  const post=async b=>{const j=await(await fetch(url,{method:'POST',body:JSON.stringify({key,...b})})).json();if(j.error)throw Error(j.error);return j};
@@ -282,11 +294,13 @@ async function sync(){const url=SCRIPT_URL,key=localStorage.pass;if(!url||busy||
    const no=new Set(res.rejected||[]);for(const m of q.filter(m=>no.has(m.id))){m.dirty=0;m.t=0;for(const k in PH)delete m.r['newPhoto'+k];await req(store('m',1).put(m))}
    if(no.size){alert('فيه '+no.size+' عداد متسجل قبل كده ومتغيرش. بلّغ المسؤول.');continue}
    for(let i=0;i<q.length;i++){const m=q[i];if(one){m.r['url'+x]=res.url;delete m.r['newPhoto'+x]}if(m.t==times[i]&&!one)m.dirty=0;await req(store('m',1).put(m))}}
-  const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة (اختيارات)':'obs','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};Object.assign(F,{'الفني':'tech','كود الفني':'techId','مقروء':'seen','مسند لفني':'to','نوع التحويل':'conv','رقم العداد الجديد':'cardNo','كود العداد الجديد':'cardCode','قراءة أو رصيد العداد الجديد':'cardBal','رقم الشريحة':'sim','رقم العداد التاني':'spareNo','قراءة العداد التاني':'spareRead','التكرار':'dup','رابط الصورة':'url','رابط صورة العداد الجديد':'url:card','رابط صورة الاحتياطي':'url:spare'});
+  let changed=0;const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة (اختيارات)':'obs','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};Object.assign(F,{'الفني':'tech','كود الفني':'techId','مقروء':'seen','مسند لفني':'to','نوع التحويل':'conv','رقم العداد الجديد':'cardNo','كود العداد الجديد':'cardCode','قراءة أو رصيد العداد الجديد':'cardBal','رقم الشريحة':'sim','رقم العداد التاني':'spareNo','قراءة العداد التاني':'spareRead','التكرار':'dup','رابط الصورة':'url','رابط صورة العداد الجديد':'url:card','رابط صورة الاحتياطي':'url:spare'});
   for(const s of (await post({pull:1})).rows){let m=M.find(x=>x.id==s['المعرف']);
-   if(!m&&s['عداد جديد']=='نعم'){m={id:s['المعرف'],orig:s['البلد'],isNew:1,unit:s['البلد'],cat:s['الفئة'],card:s['كارت']=='نعم',name:String(s['الاسم']),serial:String(s['رقم العداد المسجل']),prev:s['القراءة السابقة'],avg:'',d:{'العنوان':s['العنوان']},r:{},t:0};M.push(m)}if(!m||m.dirty||!(s.t>m.t))continue;
+   if(!m&&s['عداد جديد']=='نعم'){m={id:s['المعرف'],orig:s['البلد'],isNew:1,unit:s['البلد'],cat:s['الفئة'],card:s['كارت']=='نعم',name:String(s['الاسم']),serial:String(s['رقم العداد المسجل']),prev:s['القراءة السابقة'],avg:'',d:{'العنوان':s['العنوان']},r:{},t:0};M.push(m)}if(m&&await syncUrls(m,s))changed++;if(!m||m.dirty||!(s.t>m.t))continue;changed++;
    for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['البلد']&&s['البلد']!=m.unit){m.unit=s['البلد'];m.moved=1}if('مدمج في' in s)m.merged=s['مدمج في']||'';m.t=s.t;if(s['تم المرور']=='نعم'){m.r.saved=1;delete m.r.draft}if(s['Y']){m.r.lat=String(s['Y']);m.r.lng=String(s['X'])}if('عداد احتياطي' in s)m.r.spare=s['عداد احتياطي']=='نعم'?'1':'';if(done(m))m.r.at=s.t;await req(store('m',1).put(m))}
   localStorage.last=new Date().toLocaleString('ar-EG');
+  if(changed&&!/^#(m|n)\//.test(location.hash)&&!$('#sheet')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){const y=scrollY;render();scrollTo(0,y)}
+  setTimeout(prefetch,100);
  }catch(e){console.warn(e);localStorage.last='فشلت المزامنة: '+e.message}busy=false;$('#title')&&header($('#title').textContent)}
 
 async function loadMaster(key){
@@ -302,7 +316,7 @@ function login(){header('تسجيل الدخول');$('#bell').hidden=true;
  const err=String(localStorage.last||'').startsWith('فشل')?localStorage.last:'';
  if(localStorage.pass&&!err){$('#v').innerHTML='<p>بحمّل العدادات… استنى شوية.</p>';return}
  $('#v').innerHTML=`<p class="tips">اكتب كلمة السر: بتاعة المسؤول أو بتاعة الفنيين.</p><input id="key" type="password" autocomplete="off"><button class="p" id="go" style="width:100%">دخول</button><p id="msg">${esc(err)}</p>`;
- $('#go').onclick=async()=>{const k=$('#key').value.trim();if(!k)return;const enter=()=>{localStorage.pass=k;localStorage.last='';location.hash='';render();sync()};
+ $('#go').onclick=async()=>{const k=$('#key').value.trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));if(!k)return;const enter=()=>{localStorage.pass=k;localStorage.last='';location.hash='';render();sync()};
   if(!navigator.onLine){if(M.length&&k==localStorage.lastPass){localStorage.role=localStorage.lastRole||'admin';return enter()}return $('#msg').textContent='أول دخول بحساب جديد محتاج نت.'}
   $('#msg').textContent='ثانية…';try{await loadMaster(k);enter()}catch(e){$('#msg').textContent=e.message}}}
 async function logout(){await sync();const n=M.filter(m=>m.dirty).length;
@@ -330,5 +344,5 @@ async function updateApp(){const b=$('#up'),say=t=>$('#stat').textContent=t;
 
 const o=indexedDB.open('meters',1);o.onupgradeneeded=()=>{o.result.createObjectStore('m',{keyPath:'id'});o.result.createObjectStore('p')};
 o.onsuccess=async()=>{if(document.readyState=='loading')await new Promise(k=>addEventListener('DOMContentLoaded',k));if(location.hash.startsWith('#k=')){activate(location.hash);history.replaceState(null,'',location.pathname)}db=o.result;M=await req(store('m').getAll());render();if(sessionStorage.updated){delete sessionStorage.updated;alert('✅ شغلك اترفع والتطبيق اتحدّث')}refresh()};
-onhashchange=()=>{if(location.hash.startsWith('#k=')){activate(location.hash);history.replaceState(null,'',location.pathname);refresh()}closeSheet();render()};ononline=sync;setInterval(sync,60000);navigator.storage?.persist?.();
+onhashchange=()=>{if(location.hash.startsWith('#k=')){activate(location.hash);history.replaceState(null,'',location.pathname);refresh()}closeSheet();render()};ononline=sync;setInterval(sync,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});navigator.storage?.persist?.();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
