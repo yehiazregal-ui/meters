@@ -38,8 +38,8 @@ function statsSheet(ws,live,D){ws.columns=[46,18,18,18,18].map(width=>({width}))
  title('قبل المرور وبعده (عدادات الصفر اللي اتفحصت)');line(['البيان','قبل المرور','بعد المرور'],1);
  const Z=zero.filter(done),work=Z.filter(m=>judge(m).c>0).length;
  line(['عدادات ظهر عليها استهلاك',0,work]);line(['عدادات لسه صفر أو من غير قراءة',Z.length,Z.length-work]);
- const kwh=Math.round(D.reduce((t,m)=>t+Math.max(0,judge(m).c||0),0)),price=+localStorage.price||0;
- title('الاستهلاك اللي ظهر من قراءات المرور (تقديري)');line(['إجمالي ك.و.س (فرق القراءتين × الثابت)',kwh]);line(['القيمة التقديرية بالجنيه',price?Math.round(kwh*price):'اكتب سعر الكيلووات في الإعدادات']);if(price)line(['سعر الكيلووات المستخدم',price]);
+ const kwh=Math.round(D.reduce((t,m)=>t+Math.max(0,judge(m).c||0),0));
+ title('الاستهلاك اللي ظهر من قراءات المرور (تقديري)');line(['إجمالي ك.و.س (فرق القراءتين × الثابت)',kwh]);
  title('اللي اتصحح واتضاف');line(['البيان','العدد'],1);
  [['أرقام عدادات اتصححت',count(m=>changed(m.serial,m.r.serial))],['أكواد مشتركين اتصححت',count(m=>changed(m.d['كود المشترك'],m.r.code))],['ثوابت قياس اتسجلت',count(m=>changed(m.d['ثابت القياس'],m.r.k))],['عدادات اتنقلت لبلدها الصح',live.filter(m=>m.orig&&m.orig!=m.unit).length],['عدادات جديدة اتضافت',live.filter(m=>m.isNew).length],['عدادات مكررة اتدمجت',M.filter(m=>m.merged).length],['اتحولت Smart',count(m=>m.r.conv=='smart')],['اتحولت كارت',count(m=>m.r.conv=='كارت')],['اتحولت لكبار',count(m=>m.r.conv=='كبار')]].forEach(x=>line(x));
  title('حالات المرور');line(['الحالة','العدد','منها اتحلت','منها لسه'],1);
