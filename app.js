@@ -6,9 +6,11 @@ const save=m=>{m.t=Date.now();m.dirty=1;return req(store('m',1).put(m))};
 const getPhoto=id=>req(store('p').get(id));
 const plain=v=>v instanceof Date?v.toISOString().slice(0,10):v&&typeof v=='object'?(v.result??v.text??(v.richText||[]).map(x=>x.text).join('')):v??'';
 
+const applyOv=m=>{if(m.name0==null){m.name0=m.name;m.cat0=m.cat;m.card0=m.card||''}
+ m.name=m.r.nm||m.name0;m.cat=m.r.ct||m.cat0;m.card=m.r.ct?m.r.ct=='كارت':m.card0};
 async function importSheets(sheets){
  const old=new Map(M.map(m=>[m.id,m])),byRow=new Map(M.map(m=>[m.row,m])),out=[],seen={},keys=new Set();
- const tree=sheets.find(s=>s.name=='الترتيب'),byAcc=new Map(M.map(m=>[String(m.d['الحساب']??m.d['حساب / مرجع'])+'|'+m.name,m]));
+ const tree=sheets.find(s=>s.name=='الترتيب'),byAcc=new Map(M.map(m=>[String(m.d['الحساب']??m.d['حساب / مرجع'])+'|'+m.name0||m.name,m]));
  if(tree){const h=tree.rows[0],c=n=>h.findIndex(x=>String(x).startsWith(n));
   localStorage.villages=JSON.stringify(tree.rows.slice(1).filter(r=>Number(r[c('الخط')])).map(r=>({line:+r[c('الخط')],o:+r[c('ترتيب')],name:String(r[c('البلد')]).trim(),zone:r[c('المناطق')],km:r[c('بعدها')]??'',qura:r[c('قرى')]??''})))}
  for(const ws of sheets){
@@ -25,14 +27,14 @@ if(ws.name=='الملخص')continue;
    seen[id]=(seen[id]||0)+1;id+='#'+seen[id];
    const row=ws.name+'|'+v[0];let o=old.get(id);
    if(!o){o=byAcc.get(String(g('الحساب'))+'|'+String(g('الاسم')));if(o)id=o.id}
-   if(!o){const x=byRow.get(row);if(x&&(x.name==String(g('الاسم'))||x.serial==String(g('رقم العداد')))){o=x;id=x.id}}
+   if(!o){const x=byRow.get(row);if(x&&((x.name0||x.name)==String(g('الاسم'))||x.serial==String(g('رقم العداد')))){o=x;id=x.id}}
    const unit=tree?ws.name.replace(/^\d+-\d+ /,'').trim():ws.name;
    out.push({id,row,d,cat:g('الفئة'),name:String(g('الاسم')),serial:String(g('رقم العداد')),prev:o?.h?.length?o.prev:(g('آخر قراءة')===''?g('الحالية'):g('آخر قراءة')),avg:g('الاستهلاك'),
     h:o?.h,orig:unit,merged:o?.merged,unit:o?.moved?o.unit:unit,moved:o?.moved,r:o?.r||{},t:o?.t||0,dirty:o?.dirty||0});
   });}
  if(!out.length)throw Error('مفيش عدادات في الشيت: اتأكد إنك عملت Import لملف الإكسل');
  const ids=new Set(out.map(m=>m.id));out.push(...M.filter(m=>m.isNew||((done(m)||m.h||m.merged)&&!ids.has(m.id))));
- const tx=db.transaction('m','readwrite'),s=tx.objectStore('m');s.clear();out.forEach(m=>s.put(m));
+ out.forEach(applyOv);const tx=db.transaction('m','readwrite'),s=tx.objectStore('m');s.clear();out.forEach(m=>s.put(m));
  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=no});M=out;
 }
 const norm=s=>String(s??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u0652ـ]/g,'').toLowerCase().trim();
@@ -43,7 +45,7 @@ function score(m,q){const num=/^\d+$/.test(q);
  const n=norm(m.name);if(n==q)return 100;if(q.split(/\s+/).every(w=>n.includes(w)))return 90;
  const a=grams(q),b=grams(n);return Math.round(180*[...a].filter(g=>b.has(g)).length/(a.size+b.size||1))}
 let pre='';
-const btn=(m,extra='')=>`<button data-id="${esc(m.id)}" style="width:100%;margin-bottom:6px" class="tile meter ${returning(m)?'back':done(m)?'done':''}" onclick="location.hash='m/${encodeURIComponent(m.id).replace(/'/g,'%27')}'">${esc(m.name)}<small>${esc(m.serial)} | منطقة ${esc(m.d['منطقة'])} يومية ${esc(m.d['يومية'])}${qura(m)?' | قري '+qura(m):''} | ${esc(m.d['البلد'])}${returning(m)?' | ↩ هنرجع له':''}${done(m)?' | '+m.r.status:''}${m.r.to?' | 👷 '+esc(techName(m.r.to)):''}${lastAt(m)?' | آخر مرور '+day(lastAt(m)):''}${tips(m).length?' ⚠':''}${committee(m)=='نعم'?' | 🚨 لجنة':''}${inScope(m)?'':' | مرحلة تانية'}${extra}</small></button>`;
+const btn=(m,extra='')=>`<button data-id="${esc(m.id)}" style="width:100%;margin-bottom:6px" class="tile meter ${toReview(m)?'check':returning(m)?'back':done(m)?'done':''}" onclick="location.hash='m/${encodeURIComponent(m.id).replace(/'/g,'%27')}'">${esc(m.name)}<small>${esc(m.serial)} | منطقة ${esc(m.d['منطقة'])} يومية ${esc(m.d['يومية'])}${qura(m)?' | قري '+qura(m):''} | ${esc(m.d['البلد'])}${toReview(m)?' | 👷 '+esc(techName(m.r.techId))+(m.r.rev=='مقروء'?' | مقروء':' | مستني مراجعتك'):''}${returning(m)?' | ↩ هنرجع له':''}${done(m)?' | '+m.r.status:''}${m.r.to?' | 👷 '+esc(techName(m.r.to)):''}${lastAt(m)?' | آخر مرور '+day(lastAt(m)):''}${tips(m).length?' ⚠':''}${committee(m)=='نعم'?' | 🚨 لجنة':''}${inScope(m)?'':' | مرحلة تانية'}${extra}</small></button>`;
 function find(unit,raw){const q=norm(raw),box=$('#found');if(q.length<2){box.innerHTML='';return}
  const hits=M.filter(inScope).map(m=>({m,s:score(m,q)})).filter(x=>x.s>=60).sort((a,b)=>b.s-a.s||(b.m.unit==unit)-(a.m.unit==unit));
  const part=(t,l)=>l.length?`<h3>${t}</h3>`+l.slice(0,8).map(x=>btn(x.m,` | ${x.m.unit} | ${x.m.cat} | ${x.s==100?'مطابق':'تشابه '+x.s+'%'}`)).join(''):'';
@@ -63,7 +65,7 @@ async function newVisit(m){ED=null;if(!confirm('هيتحفظ المرور الح
  const r=m.r,ph=await getPhoto(m.id);(m.h=m.h||[]).push({at:r.at,reading:r.reading??'',cons:judge(m).c,status:r.status,url:r.url});
  if(ph){await req(store('p',1).put(ph,m.id+'@'+r.at));await req(store('p',1).delete(m.id))}
  if(r.reading!=null&&r.reading!=='')m.prev=+r.reading;
- m.r={to:r.to,conv:r.conv,sim:r.sim,cardBal:r.cardBal,cardNo:r.cardNo,cardCode:r.cardCode,spare:r.spare,spareNo:r.spareNo,dup:r.dup,fix:r.fix,solved:r.solved,serial:r.serial,code:r.code,k:r.k,note:r.note,lat:r.lat,lng:r.lng,acc:r.acc};await save(m);meter(m)}
+ m.r={links:r.links,nm:r.nm,ct:r.ct,to:r.to,conv:r.conv,sim:r.sim,cardBal:r.cardBal,cardNo:r.cardNo,cardCode:r.cardCode,spare:r.spare,spareNo:r.spareNo,dup:r.dup,fix:r.fix,solved:r.solved,serial:r.serial,code:r.code,k:r.k,note:r.note,lat:r.lat,lng:r.lng,acc:r.acc};await save(m);meter(m)}
 const clean=x=>String(x??'').replace(/•\s*/g,'').trim();
 function fileNotes(m){const d=m.d,t=[];
  if(d['الحالة']&&d['الحالة']!='سليم')t.push('حالة السجل: '+d['الحالة']);
@@ -101,9 +103,19 @@ const prog=a=>{a=a.filter(inScope);const n=a.filter(done).length;return{n,all:a.
 // هنرجع له: اتزار ولسه فيه ملاحظة أو مشكلة
 const returning=m=>{const r=m.r;if(!done(m)||r.solved=='اتحلت'||['عداد ملغي','تم رفع العداد'].includes(r.status))return false;
  return!!(r.solved=='لسه محتاجة مراجعة'||r.status!=ST[0]||committee(m)=='نعم'||String(r.note||'').trim()||String(r.obs||'').split('، ').some(o=>o&&o!='العداد سليم')||judge(m).diff<0||match(m)=='غير مطابق')};
-const LEGEND='<p><span class="key">⬜ لسه مرحناش</span> <span class="key back">🟦 هنرجع له</span> <span class="key done">🟧 خلص</span></p>';
-const tile=(href,label,a)=>{const p=prog(a),nb=a.filter(m=>!m.merged&&returning(m)).length;const dv=href.startsWith('u/')&&href.split('/').length==2?` data-v="${esc(decodeURIComponent(href.slice(2)))}"`:'';return`<button${dv} class="tile ${p.all&&p.n==p.all?(nb?'back':'done'):p.n?'part':''}" onclick="location.hash='${href}'">${label}<small>${p.n} من ${p.all} (${p.p}%)${nb?' | 🟦 هنرجع لـ'+nb:''}</small><div class="bar"><i style="width:${p.p}%"></i></div></button>`};
-function header(t){$('#title').textContent=t;
+const LEGEND='<p><span class="key">⬜ لسه مرحناش</span> <span class="key back">🟦 هنرجع له</span> <span class="key done">🟧 خلص</span> <span class="key check">🟪 شغل فني محتاج مراجعة</span></p>';
+const target=a=>a.filter(m=>!m.merged&&!isCard(m)&&grp(m)=='0');
+// مقياس أساسي (صفر لأقل من 1000 من غير الكارت) وتحته مقياس الإجمالي
+const bars=a=>{const z=target(a),p=prog(z),t=prog(a),nb=z.filter(returning).length;
+ return`<small><b>${z.length?`صفر–1000: ${p.n} من ${p.all} (${p.p}%)`:'مفيش عدادات صفر–1000'}</b>${nb?' | 🟦 هنرجع لـ'+nb:''}</small><div class="bar"><i style="width:${p.p}%"></i></div><small class="sub">الإجمالي: ${t.n} من ${t.all}</small><div class="bar thin"><i style="width:${t.p}%"></i></div>`};
+const state=a=>{const z=target(a),l=z.length?z:a,p=prog(l);return p.all&&p.n==p.all?(l.some(returning)?'back':'done'):p.n?'part':''};
+// شغل فني لسه المسؤول ما راجعوش
+const toReview=m=>isAdmin()&&done(m)&&!m.merged&&!!m.r.techId&&m.r.rev!='تمت';
+const tile=(href,label,a)=>{const h=href.split('/'),village=h[0]=='u'&&h.length==2,dv=village?` data-v="${esc(decodeURIComponent(h[1]))}"`:'';
+ if(village)return`<button${dv} class="tile ${state(a)}" onclick="location.hash='${href}'">${label}${bars(a)}</button>`;
+ const p=prog(a),nb=a.filter(m=>!m.merged&&returning(m)).length;return`<button class="tile ${p.all&&p.n==p.all?(nb?'back':'done'):p.n?'part':''}" onclick="location.hash='${href}'">${label}<small>${p.n} من ${p.all} (${p.p}%)${nb?' | 🟦 هنرجع لـ'+nb:''}</small><div class="bar"><i style="width:${p.p}%"></i></div></button>`};
+function header(t){$('#title').textContent=t;setTimeout(pasteBar,0);
+ $('#rvb').hidden=!isAdmin();$('#rvb').textContent='👷 '+M.filter(m=>toReview(m)&&m.r.rev!='مقروء').length;
  const bell=$('#bell');bell.hidden=!isAdmin()&&!localStorage.me;bell.textContent='🔔 '+unread();
  const lead=ranking()[0];$('#cup').textContent='🏆'+(lead?.n?' '+techName(lead.t.id).split(' ')[0]:'');const p=prog(M),today=M.filter(m=>done(m)&&m.r.at&&new Date(m.r.at).toDateString()==new Date().toDateString()).length,goal=+localStorage.goal||30;
  const tp=prog(isAdmin()?M.filter(m=>!m.merged&&!isCard(m)&&grp(m)=='0'):share(localStorage.me));
@@ -135,7 +147,7 @@ function render(){const [pg,a,b,c]=location.hash.slice(1).split('/').map(decodeU
  if(!localStorage.pass||!M.length)return login();if(pg!='m'||a!=ED?.id)ED=null;
  if(pg!='m')listHash=location.hash.slice(1);
  if(!isAdmin()&&!localStorage.me)return chooseMe();
- if(pg=='cup')return cupPage();if(pg=='al')return alertsPage();if(pg=='t'){header(a=='none'?'بلاد من غير فني':techName(a));v.innerHTML=villageGrid(a);return}
+ if(pg=='cup')return cupPage();if(pg=='al')return alertsPage();if(pg=='del'&&isAdmin()){header('المحذوفات');const L=M.filter(m=>m.merged=='محذوف');v.innerHTML=L.map(m=>`<div class="tips">${esc(m.name)} | ${esc(m.serial)} | ${esc(m.unit)} <button data-re="${esc(m.id)}">↩ استرجاع</button></div>`).join('')||'<p>مفيش محذوفات.</p>';v.querySelectorAll('[data-re]').forEach(b=>b.onclick=async()=>{await sync();const m=M.find(x=>x.id==b.dataset.re);m.merged='';await save(m);render();sync()});return}if(pg=='rv'&&isAdmin())return reviewPage();if(pg=='t'){header(a=='none'?'بلاد من غير فني':techName(a));v.innerHTML=villageGrid(a);return}
  if(pg=='set')return settings();
  if(pg=='s'){header('بحث في كل البلاد');v.innerHTML=SB;searchBox('');return $('#s').focus()}
  if(pg=='m'){cur=M.find(m=>m.id==a);if(cur)return meter(cur)}
@@ -175,7 +187,7 @@ const vTile=(x,id)=>tile('u/'+encodeURIComponent(x.name),x.name+'<small>منطق
 function nextBox(){const last=M.filter(m=>m.r.at&&!m.merged).sort((a,b)=>b.r.at-a.r.at).slice(0,3);
  return last.length?'<h3>آخر عدادات كنت عندها</h3>'+last.map(m=>btn(m,' | '+m.unit)).join(''):''}
 
-const PH={'':'رابط الصورة',':card':'رابط صورة العداد الجديد',':spare':'رابط صورة الاحتياطي'};
+const PH={'':'رابط الصورة',':card':'رابط صورة العداد الجديد',':spare':'رابط صورة الاحتياطي',':rep':'رابط تقرير الفحص'};
 const pending=m=>Object.keys(PH).find(x=>m.r['newPhoto'+x]);
 // استدعاء بيانات عداد متسجل برقم الشاسيه
 function lookup(m,v){const q=norm(v);return q.length<4?null:M.find(x=>x.id!=m.id&&[x.serial,x.r.serial].some(s=>norm(s)==q))}
@@ -195,7 +207,16 @@ async function shrink(f){const im=await createImageBitmap(f),s=Math.min(1,900/Ma
 function sheet(html){$('#sheet')?.remove();const d=document.createElement('div');d.id='sheet';d.innerHTML=`<div>${html}<button id="x" style="width:100%">إلغاء</button></div>`;document.body.append(d);$('#x').onclick=()=>d.remove()}
 const closeSheet=()=>$('#sheet')?.remove();
 function actions(m){if(!isAdmin())return;sheet(`<b>${esc(m.name)}</b><p>${esc(m.serial)} | ${esc(m.unit)}</p><button class="p" id="am" style="width:100%;margin-bottom:6px">↪ نقل لبلد تانية</button><button class="p" id="at" style="width:100%;margin-bottom:6px">👷 نقل لفني</button><button class="p" id="ag" style="width:100%;margin-bottom:6px">🔗 دمج مع عداد تاني</button>`);
- $('#am').onclick=()=>moveSheet(m);$('#at').onclick=()=>techSheet(m);$('#ag').onclick=()=>mergeSheet(m)}
+ $('#am').onclick=()=>moveSheet(m);
+ $('#x').insertAdjacentHTML('beforebegin',['cat:🏷 غيّر الفئة','ren:✏️ إعادة تسمية','cpy:📄 نسخ','del:🗑 مسح'].map(s=>{const [i,t]=s.split(':');return`<button id="${i}" style="width:100%;margin-bottom:6px">${t}</button>`}).join(''));
+ const change=async f=>{await sync();const t=M.find(x=>x.id==m.id)||m;f(t);applyOv(t);await save(t);ED=null;closeSheet();render();sync()};
+ $('#cat').onclick=()=>{sheet(`<b>«${esc(m.name)}» فئته دلوقتي: ${esc(m.cat)}</b>${['كبار','قوي','جهات','مصالح','كارت'].filter(c=>c!=m.cat).map(c=>`<button data-c="${c}" style="width:100%">${c}</button>`).join('')}`);
+  $('#sheet').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>change(t=>{applyOv(t);t.r.ct=b.dataset.c}).then(()=>{openMeter(m.id);alert('ارفق محضر الفحص في صفحة العداد واضغط حفظ.')}))};
+ $('#ren').onclick=()=>{const n=prompt('الاسم الجديد',m.name)?.trim();if(n)change(t=>{applyOv(t);t.r.nm=n})};
+ $('#cpy').onclick=()=>{localStorage.clip=m.id;closeSheet();header($('#title').textContent);alert('اتنسخ. افتح البلد اللي عايزها ودوس «لصق».')};
+ $('#del').onclick=()=>{if(confirm('تمسح «'+m.name+'»؟ تقدر ترجعه من ⚙ ← المحذوفات.'))change(t=>t.merged='محذوف').then(()=>{if(location.hash.startsWith('#m/'))location.hash=listHash})};
+ if(toReview(m)){$('#am').insertAdjacentHTML('beforebegin','<button class="p" id="rv1" style="width:100%;margin-bottom:6px">✅ تمت المراجعة</button><button id="rv2" style="width:100%;margin-bottom:6px">👁 مقروء</button>');
+  const mark=async v=>{await sync();const t=M.find(x=>x.id==m.id)||m;t.r.rev=v;await save(t);ED=null;closeSheet();render();sync()};$('#rv1').onclick=()=>mark('تمت');$('#rv2').onclick=()=>mark('مقروء')}$('#at').onclick=()=>techSheet(m);$('#ag').onclick=()=>mergeSheet(m)}
 function techSheet(m){sheet(`<b>«${esc(m.name)}» يروح لمين؟</b>${['',...TEAM.map(t=>t.id)].map(id=>`<button data-to="${id}" style="width:100%">${id?esc(techName(id)):'حسب توزيع البلد'}${(m.r.to||'')==id?' ✓':''}</button>`).join('')}`);
  $('#sheet').querySelectorAll('[data-to]').forEach(b=>b.onclick=async()=>{await sync();const t=M.find(x=>x.id==m.id)||m;t.r.to=b.dataset.to;await save(t);ED=null;closeSheet();render();sync()})}
 function moveSheet(m){sheet(`<b>انقل «${esc(m.name)}» إلى:</b><input id="mq" placeholder="اكتب اسم البلد"><div id="ml"></div>`);
@@ -221,11 +242,34 @@ for(const t of['pointerup','pointercancel'])addEventListener(t,()=>clearTimeout(
 addEventListener('click',e=>{if(held&&e.target.closest('.meter,.tech,.tile[data-v]')){e.stopPropagation();e.preventDefault();held=false}},true);
 addEventListener('contextmenu',e=>{if(e.target.closest('.meter,.tech,.tile[data-v]'))e.preventDefault()});
 
-let ED=null;
+let ED=null;const STASH={};
+const ownLinks=m=>{try{return JSON.parse(m.r.links||'[]')}catch(e){return[]}};
+// الربط في الاتجاهين: اللي أنا رابطه، واللي رابطني
+const linked=m=>{const mineL=new Set(ownLinks(m)),sp=m.r.spareNo&&lookup(m,m.r.spareNo);if(sp)mineL.add(sp.id);
+ return M.filter(x=>x.id!=m.id&&!x.merged&&(mineL.has(x.id)||ownLinks(x).includes(m.id)))};
+const linkList=m=>linked(m).map(x=>`<button class="tile lnk ${done(x)?'done':''}" data-link="${esc(x.id)}" style="width:100%;margin-bottom:6px">⇄ ${esc(x.name)}<small>${esc(x.serial)} | ${esc(x.unit)} | ${esc(x.cat)}${done(x)?' | '+esc(x.r.status||'تم المرور'):' | لسه'}</small></button>`).join('')||'<p>مفيش عداد مربوط.</p>';
+const openMeter=id=>location.hash='m/'+encodeURIComponent(id);
+function bindLinks(cur){document.querySelectorAll('[data-link]').forEach(b=>b.onclick=()=>{if(ED&&ED.id==cur.id)STASH[cur.id]=ED;openMeter(b.dataset.link)})}
+async function addLink(cur,other){const t=M.find(x=>x.id==cur.id)||cur;t.r.links=JSON.stringify([...new Set([...ownLinks(t),other.id])]);if(ED?.id==t.id){ED.r.links=t.r.links;STASH[t.id]=ED}await save(t);closeSheet();sync()}
+function linkSheet(cur){sheet(`<b>أنهي عداد في نفس المكان مع «${esc(cur.name)}»؟</b><input id="lq" placeholder="اكتب رقم العداد أو الاسم"><div id="lr"></div><button id="ln" class="p" style="width:100%;margin-bottom:6px">➕ مش متسجل: أنشئ عداد جديد</button>`);
+ const draw=()=>{const q=norm($('#lq').value);const L=q.length<2?M.filter(x=>x.unit==cur.unit&&x.id!=cur.id&&!x.merged&&nm(x).split(' ')[0]==nm(cur).split(' ')[0]):M.filter(x=>x.id!=cur.id&&!x.merged).map(x=>({x,s:score(x,q)})).filter(o=>o.s>=60).sort((a,b)=>b.s-a.s).map(o=>o.x);
+  $('#lr').innerHTML=L.slice(0,10).map(x=>`<button style="width:100%" data-pick="${esc(x.id)}">${esc(x.name)}<br><small>${esc(x.serial)} | ${esc(x.unit)}</small></button>`).join('')};
+ $('#lq').oninput=draw;draw();
+ $('#lr').onclick=async e=>{const o=M.find(x=>x.id==e.target.closest('[data-pick]')?.dataset.pick);if(!o)return;await addLink(cur,o);render()};
+ $('#ln').onclick=async()=>{const q=$('#lq').value.trim(),num=/^[\d٠-٩]+$/.test(q);
+  const n={id:'new-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),isNew:1,unit:cur.unit,orig:cur.unit,cat:cur.cat,card:cur.card,name:num||!q?cur.name+' (2)':q,serial:num?norm(q):'',prev:'',avg:'',d:{'العنوان':cur.d['العنوان']||''},r:{}};
+  await save(n);M.push(n);await addLink(cur,n);openMeter(n.id)}}
 const OBS=['العداد سليم','الشاشة مطفية','العداد محروق','الأختام مفكوكة أو ناقصة','وصلة خارجية','المكان مهدوم','أرض فضاء','مغلق بصفة دائمة','النشاط متغير','العنوان غلط','محتاج تغيير عداد'];
-async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:real.unit,photos:{}};
+async function paste(){const src=M.find(x=>x.id==localStorage.clip),[pg,a,g,c]=location.hash.slice(1).split('/').map(decodeURIComponent);if(!isAdmin()||!src||pg!='u')return;
+ const cat=g=='c'?'كارت':c&&CATS.includes(c)?c:src.cat;if(!confirm('تلصق «'+src.name+'» في '+a+' ('+cat+')؟'))return;
+ const m={id:'new-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),isNew:1,unit:a,orig:a,cat,card:cat=='كارت',name:src.name,serial:src.serial,prev:src.prev,avg:src.avg,d:{...src.d},r:{}};
+ applyOv(m);await save(m);M.push(m);localStorage.removeItem('clip');render();sync();alert('اتلصق في قسم «'+GN[grp(m)]+'» ← '+cat)}
+function pasteBar(){$('#paste')?.remove();const src=isAdmin()&&M.find(x=>x.id==localStorage.clip);if(!src||!location.hash.startsWith('#u/'))return;
+ const d=document.createElement('div');d.id='paste';d.innerHTML=`<button class="p" id="pst">📋 لصق «${esc(src.name)}» هنا</button><button id="pxx">✕</button>`;document.body.append(d);
+ $('#pst').onclick=paste;$('#pxx').onclick=()=>{localStorage.removeItem('clip');d.remove()}}
+async function meter(real){if(ED?.id!=real.id){ED=STASH[real.id]||{id:real.id,r:{...real.r},unit:real.unit,photos:{}};delete STASH[real.id]}
  if(!isAdmin()&&done(real))return readOnly(real);
- const m={...real,r:ED.r,unit:ED.unit},draftPhoto=x=>x in ED.photos?ED.photos[x]:getPhoto(m.id+x);if(m.r.toCard&&!m.r.conv)m.r.conv='كارت';const pc=await draftPhoto(':card'),ps=await draftPhoto(':spare'),photo=await draftPhoto('');header(m.name);const r=m.r,v=$('#v'),card=isCard(m);
+ const m={...real,r:ED.r,unit:ED.unit},draftPhoto=x=>x in ED.photos?ED.photos[x]:getPhoto(m.id+x);if(m.r.toCard&&!m.r.conv)m.r.conv='كارت';const pc=await draftPhoto(':card'),ps=await draftPhoto(':spare'),pr=await draftPhoto(':rep'),photo=await draftPhoto('');header(m.name);const r=m.r,v=$('#v'),card=isCard(m);
  const inp=(k,l,type='text')=>`<label>${l}<input data-k="${k}" type="${type}" ${type=='number'?'inputmode="decimal" step="any"':''} value="${esc(r[k])}"></label>`;
  const pick=(x,data)=>`<div class="grid"><label class="tile btnl">📷 صوّر<input type="file" accept="image/*" capture="environment" data-ph="${x}" hidden></label><label class="tile btnl">🖼 من الاستوديو<input type="file" accept="image/*" data-ph="${x}" hidden></label></div>${data?photoHtml(real,x,data)+`<button data-del="${x}">🗑 امسح الصورة</button>`:ED.photos[x]!==null&&real.r['url'+x]&&real.r['url'+x]!='-'?`<div data-slot="${x}"></div>`:''}`;
  const sel=(k,l,opts)=>`<label>${l}<select data-k="${k}">${opts.map(([val,t])=>`<option value="${val}" ${(r[k]||'')==val?'selected':''}>${t}</option>`).join('')}</select></label>`;
@@ -242,8 +286,8 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
  ${inp('k','ثابت القياس (المسجل: '+esc(m.d['ثابت القياس']||'لا يوجد')+')','number')}
  ${sel('conv','العداد اتحول؟',[['','لأ'],['كارت','اتحول لكارت'],['كبار','من قوي / جهات لكبار'],['smart','اتحول Smart']])}
  ${r.conv?inp('cardNo','رقم العداد الجديد')+(r.conv=='smart'?inp('sim','رقم الشريحة'):inp('cardCode','كود العداد الجديد / الكارت')+inp('cardBal','قراءة أو رصيد الجديد','number'))+'<div id="f_cardNo"></div><p>صورة العداد الجديد</p>'+pick(':card',pc):''}
- <label><input type="checkbox" data-k="spare" style="width:auto" ${r.spare?'checked':''}> في المكان عداد احتياطي (عدادين)</label>
- ${r.spare?inp('spareNo','رقم العداد التاني')+'<div id="f_spareNo"></div>'+inp('spareRead','قراءة العداد التاني','number')+'<p>صورة العداد التاني</p>'+pick(':spare',ps):''}
+ ${r.conv||r.ct?'<div class="tips"><b>📋 محضر / تقرير فحص العداد القديم</b><p>العداد ده اتحول، ارفق صورة المحضر.</p>'+pick(':rep',pr)+'</div>':''}
+ <h3>🔗 عدادات في نفس المكان</h3>${linkList(m)}<button id="plus" style="width:100%;margin-bottom:10px">➕ ضيف عداد تاني / بديل</button>
  ${sel('dup','التكرار',[['','لسه ما اتحددش'],...['مش مكرر','عداد مكرر','مواطن له عدادين'].map(x=>[x,x])])}
  ${sel('committee','محتاج لجنة؟',[['','تلقائي'],['نعم','نعم'],['لا','لا']])}<div class="res" id="cm"></div>
  ${T.length||done(m)?`${sel('solved','نتيجة الملاحظة',[['','لسه ما اتحددتش'],...['اتحلت','لسه محتاجة مراجعة','الملاحظة غلط'].map(x=>[x,x])])}`:''}
@@ -266,13 +310,14 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
  if($('#mv'))$('#mv').onchange=e=>{ED.unit=m.unit=e.target.value};
  if($('#act'))$('#act').onclick=()=>actions(real);
  if($('#um'))$('#um').onclick=async()=>{for(const x of M.filter(x=>x.merged==m.id)){x.merged='';await save(x)}meter(real);sync()};
- $('#ok').onclick=async()=>{$('#ok').disabled=true;try{
+ bindLinks(real);if($('#plus'))$('#plus').onclick=()=>linkSheet(real);
+ $('#ok').onclick=async()=>{if((r.conv||r.ct)&&!pr&&!(r['url:rep']&&r['url:rep']!='-')&&!confirm('لسه مرفقتش محضر الفحص. تحفظ برضه؟'))return;$('#ok').disabled=true;try{
    for(const [x,p] of Object.entries(ED.photos)){if(p){await req(store('p',1).put(p,m.id+x));r['newPhoto'+x]=1}else{await req(store('p',1).delete(m.id+x));delete r['newPhoto'+x];r['url'+x]='-'}}
-   const t=M.find(x=>x.id==real.id)||real;if(ED.unit!=t.unit){t.unit=ED.unit;t.moved=1}r.saved=1;delete r.draft;if(!isAdmin()){r.techId=localStorage.me;r.tech=techName(r.techId)}r.at=Date.now();t.r=r;await save(t)}
-  catch(x){$('#ok').disabled=false;return alert('الحفظ فشل: '+x.message)}ED=null;location.hash=listHash;sync()}}
+   const t=M.find(x=>x.id==real.id)||real;if(ED.unit!=t.unit){t.unit=ED.unit;t.moved=1}r.saved=1;delete r.draft;if(isAdmin()&&r.techId)r.rev='تمت';if(!isAdmin()){r.techId=localStorage.me;r.tech=techName(r.techId)}r.at=Date.now();t.r=r;await save(t)}
+  catch(x){$('#ok').disabled=false;return alert('الحفظ فشل: '+x.message)}delete STASH[real.id];ED=null;location.hash=listHash;sync()}}
 
 const changed=(before,now)=>{const n=String(now??'').trim();return n&&n!==String(before??'').trim()?n:''};
-const row=m=>{const r=m.r,j=judge(m),code=m.d['كود المشترك']??'',k0=m.d['ثابت القياس']??'',p=periods(m),before=m.h?.at(-1),s1=changed(m.serial,r.serial),c1=changed(code,r.code),k1=changed(k0,r.k);return{'المعرف':m.id,'مدمج في':m.merged||'',...Object.fromEntries(Object.entries(m.d).map(([k,x])=>['الملف: '+k,x])),'البلد':m.unit,'كود المنطقة':m.d['منطقة']??'','اليومية':m.d['يومية']??'','قري':qura(m),'الفئة':m.cat,'الاسم':m.name,'العنوان':m.d['العنوان']??m.d['العنوان (قراءة آلية)']??'','رقم العداد المسجل':m.serial,'رقم العداد بعد التعديل':s1,'كود المشترك قبل التعديل':code,'كود المشترك بعد التعديل':c1,'ثابت القياس قبل التعديل':k0,'ثابت القياس بعد التعديل':k1,'اللي اتعدل':[s1&&'رقم العداد',c1&&'كود المشترك',k1&&'ثابت القياس'].filter(Boolean).join('، '),'عداد جديد':m.isNew?'نعم':'','كارت':isCard(m)?'نعم':'لا','تم المرور':done(m)?'نعم':'لا','الحالة':r.status||'','تاريخ المرور':r.at?new Date(r.at).toLocaleString('ar-EG'):'','رقم العداد على الطبيعة':r.serial||'','المطابقة':match(m),'القراءة السابقة':m.prev,'القراءة الحالية':r.reading??'','ثابت القياس':r.k||'','الفرق':j.diff??'','الاستهلاك':j.c??'','متوسط الاستهلاك':m.avg,'التقييم':j.v||'','الملاحظة (اختيارات)':r.obs||'','ملاحظات':r.note||'','الفني':r.tech||'','كود الفني':r.techId||'','مقروء':r.seen||'','مسند لفني':r.to||'','رقم العداد الفعلي':r.serial||'','القراءة الفعلية':r.reading??'','الملاحظة بعد التعديل':r.fix??'','نتيجة الملاحظة':r.solved||'','الموقع':r.lat?r.lat+','+r.lng:'','X':r.lng||'','Y':r.lat||'','رابط الصورة':r.url||'','المرحلة':GN[grp(m)],'محتاج لجنة':committee(m),'سبب اللجنة':reasons(m).join('، '),'نوع التحويل':r.conv||'','رقم العداد الجديد':r.cardNo||'','كود العداد الجديد':r.cardCode||'','قراءة أو رصيد العداد الجديد':r.cardBal||'','رقم الشريحة':r.sim||'','رابط صورة العداد الجديد':r['url:card']||'','عداد احتياطي':r.spare?'نعم':'','رقم العداد التاني':r.spareNo||'','بيانات العداد التاني من الشيت':r.spareNo&&lookup(m,r.spareNo)?info(lookup(m,r.spareNo)):'','قراءة العداد التاني':r.spareRead||'','رابط صورة الاحتياطي':r['url:spare']||'','التكرار':r.dup||'','نفس رقم العداد':where(sameSerial(m)),'نفس الاسم':where(sameName(m)),'تاريخ آخر مرور':lastAt(m)?day(lastAt(m)):'','تاريخ المرور السابق':before?day(before.at):'','قراءة المرور السابق':before?.reading??'','استهلاك المرور السابق':before?.cons??'','أيام الفترة':done(m)?p.at(-1).days:'','المتوسط اليومي':done(m)?p.at(-1).daily:'','سجل المرورات':p.map(x=>day(x.at)+': '+x.reading+' ('+x.status+')').join(' | ')}};
+const row=m=>{const r=m.r,j=judge(m),code=m.d['كود المشترك']??'',k0=m.d['ثابت القياس']??'',p=periods(m),before=m.h?.at(-1),s1=changed(m.serial,r.serial),c1=changed(code,r.code),k1=changed(k0,r.k);return{'المعرف':m.id,'مدمج في':m.merged||'',...Object.fromEntries(Object.entries(m.d).map(([k,x])=>['الملف: '+k,x])),'البلد':m.unit,'كود المنطقة':m.d['منطقة']??'','اليومية':m.d['يومية']??'','قري':qura(m),'الفئة':m.cat,'الاسم':m.name,'العنوان':m.d['العنوان']??m.d['العنوان (قراءة آلية)']??'','رقم العداد المسجل':m.serial,'رقم العداد بعد التعديل':s1,'كود المشترك قبل التعديل':code,'كود المشترك بعد التعديل':c1,'ثابت القياس قبل التعديل':k0,'ثابت القياس بعد التعديل':k1,'اللي اتعدل':[s1&&'رقم العداد',c1&&'كود المشترك',k1&&'ثابت القياس'].filter(Boolean).join('، '),'عداد جديد':m.isNew?'نعم':'','كارت':isCard(m)?'نعم':'لا','تم المرور':done(m)?'نعم':'لا','الحالة':r.status||'','تاريخ المرور':r.at?new Date(r.at).toLocaleString('ar-EG'):'','رقم العداد على الطبيعة':r.serial||'','المطابقة':match(m),'القراءة السابقة':m.prev,'القراءة الحالية':r.reading??'','ثابت القياس':r.k||'','الفرق':j.diff??'','الاستهلاك':j.c??'','متوسط الاستهلاك':m.avg,'التقييم':j.v||'','الملاحظة (اختيارات)':r.obs||'','ملاحظات':r.note||'','الفني':r.tech||'','كود الفني':r.techId||'','مقروء':r.seen||'','عدادات مربوطة':r.links||'','المربوط معاه':linked(m).map(x=>x.name+' ('+x.serial+')').join('، '),'الاسم الأصلي':m.name0||m.name,'الاسم بعد التعديل':r.nm||'','الفئة الأصلية':m.cat0||m.cat,'الفئة بعد التعديل':r.ct||'','مراجعة المسؤول':r.rev||'','مسند لفني':r.to||'','رقم العداد الفعلي':r.serial||'','القراءة الفعلية':r.reading??'','الملاحظة بعد التعديل':r.fix??'','نتيجة الملاحظة':r.solved||'','الموقع':r.lat?r.lat+','+r.lng:'','X':r.lng||'','Y':r.lat||'','رابط الصورة':r.url||'','المرحلة':GN[grp(m)],'محتاج لجنة':committee(m),'سبب اللجنة':reasons(m).join('، '),'نوع التحويل':r.conv||'','رقم العداد الجديد':r.cardNo||'','كود العداد الجديد':r.cardCode||'','قراءة أو رصيد العداد الجديد':r.cardBal||'','رقم الشريحة':r.sim||'','رابط صورة العداد الجديد':r['url:card']||'','عداد احتياطي':r.spare?'نعم':'','رقم العداد التاني':r.spareNo||'','بيانات العداد التاني من الشيت':r.spareNo&&lookup(m,r.spareNo)?info(lookup(m,r.spareNo)):'','قراءة العداد التاني':r.spareRead||'','رابط صورة الاحتياطي':r['url:spare']||'','التكرار':r.dup||'','نفس رقم العداد':where(sameSerial(m)),'نفس الاسم':where(sameName(m)),'تاريخ آخر مرور':lastAt(m)?day(lastAt(m)):'','تاريخ المرور السابق':before?day(before.at):'','قراءة المرور السابق':before?.reading??'','استهلاك المرور السابق':before?.cons??'','أيام الفترة':done(m)?p.at(-1).days:'','المتوسط اليومي':done(m)?p.at(-1).daily:'','سجل المرورات':p.map(x=>day(x.at)+': '+x.reading+' ('+x.status+')').join(' | ')}};
 async function syncUrls(m,s){let n=0;for(const [x,col] of Object.entries(PH)){const u=s[col];
   if(u&&u!==m.r['url'+x]&&!m.r['newPhoto'+x]){m.r['url'+x]=u;await req(store('p',1).delete(m.id+x));n++}}
  if(n)await req(store('m',1).put(m));return n}
@@ -281,7 +326,7 @@ let fetching=false;
 async function prefetch(){if(fetching||!navigator.onLine||!localStorage.pass)return;fetching=true;
  try{const have=new Set(await req(store('p').getAllKeys()));for(const m of M)for(const x of Object.keys(PH)){const u=m.r['url'+x];if(u&&u!='-'&&!have.has(m.id+x)){if(!navigator.onLine)return;await photoFor(m,x)}}}finally{fetching=false}}
 addEventListener('click',e=>{const b=e.target.closest('[data-dl]');if(!b)return;const m=M.find(x=>x.id==b.dataset.id),a=document.createElement('a');
- a.href=b.closest('.photo').querySelector('img').src;a.download=[m.name,m.serial,m.unit,{':card':'العداد الجديد',':spare':'الاحتياطي'}[b.dataset.dl]].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g,'-')+'.jpg';a.click()});
+ a.href=b.closest('.photo').querySelector('img').src;a.download=[m.name,m.serial,m.unit,{':card':'العداد الجديد',':spare':'الاحتياطي',':rep':'محضر الفحص'}[b.dataset.dl]].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g,'-')+'.jpg';a.click()});
 const photoHtml=(m,x,data)=>data?`<div class="photo"><div class="zoom"><img class="ph" src="${data}" onclick="this.classList.toggle('big')"></div><button data-dl="${x}" data-id="${esc(m.id)}">⬇ حمّل الصورة</button></div>`:'';
 // لو الصورة متصورة من جهاز تاني: اعرض مكانها ونزّلها
 function fillSlots(m){document.querySelectorAll('[data-slot]').forEach(async el=>{const x=el.dataset.slot;el.textContent=navigator.onLine?'⏳ بنزّل الصورة…':'الصورة هتظهر لما يكون فيه نت.';const p=await photoFor(m,x);if(p)el.innerHTML=photoHtml(m,x,p)+(ED?.id==m.id&&!done(m)?'':'');else if(navigator.onLine)el.textContent='تعذر تنزيل الصورة.'})}
@@ -294,10 +339,10 @@ async function sync(){const url=SCRIPT_URL,key=localStorage.pass;if(!url||busy||
    const no=new Set(res.rejected||[]);for(const m of q.filter(m=>no.has(m.id))){m.dirty=0;m.t=0;for(const k in PH)delete m.r['newPhoto'+k];await req(store('m',1).put(m))}
    if(no.size){alert('فيه '+no.size+' عداد متسجل قبل كده ومتغيرش. بلّغ المسؤول.');continue}
    for(let i=0;i<q.length;i++){const m=q[i];if(one){m.r['url'+x]=res.url;delete m.r['newPhoto'+x]}if(m.t==times[i]&&!one)m.dirty=0;await req(store('m',1).put(m))}}
-  let changed=0;const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة (اختيارات)':'obs','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};Object.assign(F,{'الفني':'tech','كود الفني':'techId','مقروء':'seen','مسند لفني':'to','نوع التحويل':'conv','رقم العداد الجديد':'cardNo','كود العداد الجديد':'cardCode','قراءة أو رصيد العداد الجديد':'cardBal','رقم الشريحة':'sim','رقم العداد التاني':'spareNo','قراءة العداد التاني':'spareRead','التكرار':'dup','رابط الصورة':'url','رابط صورة العداد الجديد':'url:card','رابط صورة الاحتياطي':'url:spare'});
+  let changed=0;const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة (اختيارات)':'obs','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};Object.assign(F,{'الفني':'tech','كود الفني':'techId','مقروء':'seen','الاسم بعد التعديل':'nm','الفئة بعد التعديل':'ct','مراجعة المسؤول':'rev','مسند لفني':'to','نوع التحويل':'conv','رقم العداد الجديد':'cardNo','كود العداد الجديد':'cardCode','قراءة أو رصيد العداد الجديد':'cardBal','رقم الشريحة':'sim','رقم العداد التاني':'spareNo','قراءة العداد التاني':'spareRead','التكرار':'dup','رابط الصورة':'url','رابط صورة العداد الجديد':'url:card','رابط صورة الاحتياطي':'url:spare','رابط تقرير الفحص':'url:rep','عدادات مربوطة':'links'});
   for(const s of (await post({pull:1})).rows){let m=M.find(x=>x.id==s['المعرف']);
-   if(!m&&s['عداد جديد']=='نعم'){m={id:s['المعرف'],orig:s['البلد'],isNew:1,unit:s['البلد'],cat:s['الفئة'],card:s['كارت']=='نعم',name:String(s['الاسم']),serial:String(s['رقم العداد المسجل']),prev:s['القراءة السابقة'],avg:'',d:{'العنوان':s['العنوان']},r:{},t:0};M.push(m)}if(m&&await syncUrls(m,s))changed++;if(!m||m.dirty||!(s.t>m.t))continue;changed++;
-   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['البلد']&&s['البلد']!=m.unit){m.unit=s['البلد'];m.moved=1}if('مدمج في' in s)m.merged=s['مدمج في']||'';m.t=s.t;if(s['تم المرور']=='نعم'){m.r.saved=1;delete m.r.draft}if(s['Y']){m.r.lat=String(s['Y']);m.r.lng=String(s['X'])}if('عداد احتياطي' in s)m.r.spare=s['عداد احتياطي']=='نعم'?'1':'';if(done(m))m.r.at=s.t;await req(store('m',1).put(m))}
+   if(!m&&s['عداد جديد']=='نعم'){m={id:s['المعرف'],orig:s['البلد'],isNew:1,unit:s['البلد'],cat:s['الفئة'],card:s['كارت']=='نعم',name:String(s['الاسم']),serial:String(s['رقم العداد المسجل']),prev:s['القراءة السابقة'],avg:s['متوسط الاستهلاك']??'',d:{'العنوان':s['العنوان']},r:{},t:0};M.push(m)}if(m&&await syncUrls(m,s))changed++;if(!m||m.dirty||!(s.t>m.t))continue;changed++;
+   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['البلد']&&s['البلد']!=m.unit){m.unit=s['البلد'];m.moved=1}if('مدمج في' in s)m.merged=s['مدمج في']||'';m.t=s.t;if(s['تم المرور']=='نعم'){m.r.saved=1;delete m.r.draft}if(s['Y']){m.r.lat=String(s['Y']);m.r.lng=String(s['X'])}applyOv(m);if('عداد احتياطي' in s)m.r.spare=s['عداد احتياطي']=='نعم'?'1':'';if(done(m))m.r.at=s.t;await req(store('m',1).put(m))}
   localStorage.last=new Date().toLocaleString('ar-EG');
   if(changed&&!/^#(m|n)\//.test(location.hash)&&!$('#sheet')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){const y=scrollY;render();scrollTo(0,y)}
   setTimeout(prefetch,100);
@@ -323,7 +368,7 @@ async function logout(){await sync();const n=M.filter(m=>m.dirty).length;
  if(!confirm(n?'فيه '+n+' عداد لسه ما اترفعوش. لو دخلت بحساب فني ممكن تعديلاتك عليهم تترفض. تخرج برضه؟':'تسجل خروج؟'))return;
  localStorage.lastPass=localStorage.pass;localStorage.lastRole=localStorage.role||'admin';for(const k of['pass','role','me','last'])localStorage.removeItem(k);location.hash='';render()}
 function settings(){header('الإعدادات');$('#v').innerHTML=`<p class="res">داخل كـ: ${isAdmin()?'المسؤول':'فني — '+esc(techName(localStorage.me))}</p>
- <button class="p" id="sy">حدّث من الشيت</button> ${isAdmin()?'<button id="ex">نزّل شيت Excel بالصور</button>':''}<p id="msg">${esc(localStorage.last)}</p><button id="out" style="width:100%">🚪 تسجيل خروج (أو التبديل بين المسؤول والفني)</button>`;
+ <button class="p" id="sy">حدّث من الشيت</button> ${isAdmin()?'<button id="ex">نزّل شيت Excel بالصور</button>':''}<p id="msg">${esc(localStorage.last)}</p>${isAdmin()?`<button onclick="location.hash='del'" style="width:100%;margin-bottom:6px">🗑 المحذوفات</button>`:''}<button id="out" style="width:100%">🚪 تسجيل خروج (أو التبديل بين المسؤول والفني)</button>`;
  $('#sy').onclick=async()=>{$('#msg').textContent='جاري التحديث…';await refresh();if($('#msg'))$('#msg').textContent=localStorage.last||''};
  if($('#ex'))$('#ex').onclick=exportXlsx;$('#out').onclick=logout}
 
