@@ -1,4 +1,4 @@
-const CATS=['جهات','مصالح','كبار','قوي','كارت','غير محدد'],ST=['تمت القراءة','لا يوجد عداد','العداد غير موجود','العداد معطل','توصيل خارج العداد','تعذر الوصول','المكان مغلق','لم يستدل عليه','صاحب العداد غير موجود'];
+const CATS=['جهات','مصالح','كبار','قوي','كارت','غير محدد'],ST=['تمت القراءة','لا يوجد عداد','العداد غير موجود','العداد معطل','توصيل خارج العداد','تعذر الوصول','المكان مغلق','لم يستدل عليه','صاحب العداد غير موجود','تم رفع العداد','عداد ملغي'];
 let M=[],db,cur;const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const store=(n,w)=>db.transaction(n,w?'readwrite':'readonly').objectStore(n);
@@ -28,7 +28,7 @@ if(ws.name=='الملخص')continue;
    if(!o){const x=byRow.get(row);if(x&&(x.name==String(g('الاسم'))||x.serial==String(g('رقم العداد')))){o=x;id=x.id}}
    const unit=tree?ws.name.replace(/^\d+-\d+ /,'').trim():ws.name;
    out.push({id,row,d,cat:g('الفئة'),name:String(g('الاسم')),serial:String(g('رقم العداد')),prev:o?.h?.length?o.prev:(g('آخر قراءة')===''?g('الحالية'):g('آخر قراءة')),avg:g('الاستهلاك'),
-    h:o?.h,merged:o?.merged,unit:o?.moved?o.unit:unit,moved:o?.moved,r:o?.r||{},t:o?.t||0,dirty:o?.dirty||0});
+    h:o?.h,orig:unit,merged:o?.merged,unit:o?.moved?o.unit:unit,moved:o?.moved,r:o?.r||{},t:o?.t||0,dirty:o?.dirty||0});
   });}
  if(!out.length)throw Error('مفيش عدادات في الشيت: اتأكد إنك عملت Import لملف الإكسل');
  const ids=new Set(out.map(m=>m.id));out.push(...M.filter(m=>m.isNew||((done(m)||m.h||m.merged)&&!ids.has(m.id))));
@@ -43,7 +43,7 @@ function score(m,q){const num=/^\d+$/.test(q);
  const n=norm(m.name);if(n==q)return 100;if(q.split(/\s+/).every(w=>n.includes(w)))return 90;
  const a=grams(q),b=grams(n);return Math.round(180*[...a].filter(g=>b.has(g)).length/(a.size+b.size||1))}
 let pre='';
-const btn=(m,extra='')=>`<button data-id="${esc(m.id)}" style="width:100%;margin-bottom:6px" class="tile meter ${done(m)?'done':''}" onclick="location.hash='m/${encodeURIComponent(m.id).replace(/'/g,'%27')}'">${esc(m.name)}<small>${esc(m.serial)} | منطقة ${esc(m.d['منطقة'])} يومية ${esc(m.d['يومية'])}${qura(m)?' | قري '+qura(m):''} | ${esc(m.d['البلد'])}${done(m)?' | '+m.r.status:''}${lastAt(m)?' | آخر مرور '+day(lastAt(m)):''}${tips(m).length?' ⚠':''}${committee(m)=='نعم'?' | 🚨 لجنة':''}${inScope(m)?'':' | مرحلة تانية'}${extra}</small></button>`;
+const btn=(m,extra='')=>`<button data-id="${esc(m.id)}" style="width:100%;margin-bottom:6px" class="tile meter ${returning(m)?'back':done(m)?'done':''}" onclick="location.hash='m/${encodeURIComponent(m.id).replace(/'/g,'%27')}'">${esc(m.name)}<small>${esc(m.serial)} | منطقة ${esc(m.d['منطقة'])} يومية ${esc(m.d['يومية'])}${qura(m)?' | قري '+qura(m):''} | ${esc(m.d['البلد'])}${returning(m)?' | ↩ هنرجع له':''}${done(m)?' | '+m.r.status:''}${lastAt(m)?' | آخر مرور '+day(lastAt(m)):''}${tips(m).length?' ⚠':''}${committee(m)=='نعم'?' | 🚨 لجنة':''}${inScope(m)?'':' | مرحلة تانية'}${extra}</small></button>`;
 function find(unit,raw){const q=norm(raw),box=$('#found');if(q.length<2){box.innerHTML='';return}
  const hits=M.filter(inScope).map(m=>({m,s:score(m,q)})).filter(x=>x.s>=60).sort((a,b)=>b.s-a.s||(b.m.unit==unit)-(a.m.unit==unit));
  const part=(t,l)=>l.length?`<h3>${t}</h3>`+l.slice(0,8).map(x=>btn(x.m,` | ${x.m.unit} | ${x.m.cat} | ${x.s==100?'مطابق':'تشابه '+x.s+'%'}`)).join(''):'';
@@ -98,9 +98,16 @@ const CM=['لم يستدل عليه','لا يوجد عداد','العداد غي
 const reasons=m=>CM.includes(m.r.status)?[m.r.status]:[];
 const committee=m=>m.r.committee||(reasons(m).length?'نعم':'لا');
 const prog=a=>{a=a.filter(inScope);const n=a.filter(done).length;return{n,all:a.length,p:a.length?Math.floor(n*100/a.length):0}};
-const tile=(href,label,a)=>{const p=prog(a);return`<button class="tile ${p.all&&p.n==p.all?'done':p.n?'part':''}" onclick="location.hash='${href}'">${label}<small>${p.n} من ${p.all} (${p.p}%)</small><div class="bar"><i style="width:${p.p}%"></i></div></button>`};
-function header(t){$('#title').textContent=t;const p=prog(M),today=M.filter(m=>done(m)&&m.r.at&&new Date(m.r.at).toDateString()==new Date().toDateString()).length,goal=+localStorage.goal||30;
- $('#bar').style.width=p.p+'%';$('#stat').textContent=`خلصت ${p.n} وباقي ${p.all-p.n} | هدف النهارده ${today}/${goal}${today>=goal?' 🏆 حققت الهدف':''} | ${navigator.onLine?'متصل':'بدون نت'}${M.some(m=>m.dirty)?' | ⏳ لسه متبعتش: '+M.filter(m=>m.dirty).length:' | ✅ كله اتبعت'}${String(localStorage.last).startsWith('فشل')?' | ❌ '+localStorage.last:''}`}
+// هنرجع له: اتزار ولسه فيه ملاحظة أو مشكلة
+const returning=m=>{const r=m.r;if(!done(m)||r.solved=='اتحلت'||['عداد ملغي','تم رفع العداد'].includes(r.status))return false;
+ return!!(r.solved=='لسه محتاجة مراجعة'||r.status!=ST[0]||committee(m)=='نعم'||String(r.note||'').trim()||String(r.obs||'').split('، ').some(o=>o&&o!='العداد سليم')||judge(m).diff<0||match(m)=='غير مطابق')};
+const LEGEND='<p><span class="key">⬜ لسه مرحناش</span> <span class="key back">🟦 هنرجع له</span> <span class="key done">🟧 خلص</span></p>';
+const tile=(href,label,a)=>{const p=prog(a),nb=a.filter(m=>!m.merged&&returning(m)).length;return`<button class="tile ${p.all&&p.n==p.all?(nb?'back':'done'):p.n?'part':''}" onclick="location.hash='${href}'">${label}<small>${p.n} من ${p.all} (${p.p}%)${nb?' | 🟦 هنرجع لـ'+nb:''}</small><div class="bar"><i style="width:${p.p}%"></i></div></button>`};
+function header(t){$('#title').textContent=t;
+ const bell=$('#bell');bell.hidden=!isAdmin();if(isAdmin())bell.textContent='🔔 '+new Set(alerts().flatMap(x=>x[1])).size;
+ const lead=ranking()[0];$('#cup').textContent='🏆'+(lead?.n?' '+techName(lead.t.id).split(' ')[0]:'');const p=prog(M),today=M.filter(m=>done(m)&&m.r.at&&new Date(m.r.at).toDateString()==new Date().toDateString()).length,goal=+localStorage.goal||30;
+ const tp=prog(isAdmin()?M.filter(m=>!m.merged&&!isCard(m)&&grp(m)=='0'):share(localStorage.me));
+ $('#bar').style.width=tp.p+'%';$('#stat').textContent=`التقدم ${tp.p}%${M.some(m=>m.dirty)?' | ⏳ لسه متبعتش: '+M.filter(m=>m.dirty).length:''}${navigator.onLine?'':' | بدون نت'}${String(localStorage.last).startsWith('فشل')?' | ❌ '+localStorage.last:''}`}
 
 // أماكن أسماء البلاد على صورة الخريطة
 const SPOTS='المتوة,365,132;التمد الحجر,420,140;المخزن,355,172;ميت غريطة,455,195;الزريقي,310,195;القرضان,235,165;شبراهور,252,225;كفر شبراهور,185,242;شبرا قبالة,360,240;طنبارة,305,240;الزهايرة,412,238;الحصاينة,510,258;سعد الدين,215,272;طماي الزهايرة,385,278;ديو الوسطى,515,298;المقاطعة,620,300;الفنان,578,310;الحصوة,668,315;ميت غراب,225,305;نوب طريف,300,315;كفر جرجس بدوي,425,310;السرس,663,345;غزالة,742,338;شبرا سندي,568,343;كفر بني سالم,262,342;السنبلاوين,390,375;طنبول الكبرى,232,372;كفر طنبول القديم,135,367;طرانيس العرب,483,368;الفتح,548,378;منشأة رضا,605,383;طوخ الأقلام,315,385;قرية مبارك,112,398;السلام,230,408;كفر سعد,708,397;برقين,553,413;الرمزية,642,413;بشمس,448,408;كفر الشرفا,500,418;الحجايزة,728,430;كفر مصطفى حمودة,90,435;قرقيرة,172,440;الشعالة,265,447;برج نور العرب,370,455;كفر عزام,522,455;أبو قراميط,585,465;الوحدة العربية,710,468;البكارية,440,470;برهمتوش,100,485;كفر الروك,228,480;البلامون,327,488;العزاوي,388,485;الجلايلة,495,485;منشأة عزت,550,497;كفر غنام,645,495;طهواي,185,505;منشأة هلال,235,532;كفر العزاوي,378,522;البشنيني,450,520;كفر سلامة,610,527;كفر العنانية,125,545'.split(';').map(x=>x.split(','));
@@ -115,34 +122,33 @@ let fwd=[],listHash='';
 function parentHash(){const h=location.hash.slice(1),[pg,a,b,c]=h.split('/');
  if(pg=='m')return listHash;
  if(pg=='n')return'u/'+a;
- if(pg=='u'){if(c)return`u/${a}/${b}`;if(b)return'u/'+a}
+ if(pg=='u'){if(c)return`u/${a}/${b}`;if(b)return'u/'+a;const t=TEAM.find(x=>x.v.includes(decodeURIComponent(a)));return isAdmin()?'t/'+(t?t.id:'none'):''}
  return''}
 const goBack=()=>{if(!location.hash.slice(1))return;fwd.push(location.hash.slice(1));location.hash=parentHash()};
 const goFwd=()=>{if(fwd.length)location.hash=fwd.pop()};
-const listOf=list=>{$('#v').innerHTML='<input id="q" placeholder="ابحث بالاسم أو رقم العداد أو العنوان"><label><input type="checkbox" id="w" style="width:auto"> اللي عليهم ملاحظات بس</label><div id="l"></div>';
- const draw=()=>{const q=norm($('#q').value);$('#l').innerHTML=list.filter(m=>norm(m.name+' '+m.serial+' '+(m.d['العنوان']||'')).includes(q)&&(!$('#w').checked||tips(m).length)).sort((x,y)=>done(x)-done(y)).map(m=>btn(m)).join('')||'لا توجد عدادات'};
+const listOf=list=>{$('#v').innerHTML=LEGEND+'<input id="q" placeholder="ابحث بالاسم أو رقم العداد أو العنوان"><label><input type="checkbox" id="w" style="width:auto"> اللي عليهم ملاحظات بس</label><div id="l"></div>';
+ const draw=()=>{const q=norm($('#q').value);$('#l').innerHTML=list.filter(m=>norm(m.name+' '+m.serial+' '+(m.d['العنوان']||'')).includes(q)&&(!$('#w').checked||tips(m).length)).sort((x,y)=>(returning(x)?1:done(x)?2:0)-(returning(y)?1:done(y)?2:0)).map(m=>btn(m)).join('')||'لا توجد عدادات'};
  $('#q').oninput=$('#w').onchange=draw;draw()};
 const searchBox=unit=>{$('#s').oninput=e=>{sessionStorage['q'+unit]=e.target.value;find(unit,e.target.value)};$('#s').value=sessionStorage['q'+unit]||'';find(unit,$('#s').value)};
 const SB='<input id="s" placeholder="🔍 ابحث برقم الشاسيه أو كود المشترك أو الاسم"><div id="found"></div>';
 function render(){const [pg,a,b,c]=location.hash.slice(1).split('/').map(decodeURIComponent),v=$('#v');scrollTo(0,0);
  if(!M.length)return login();if(pg!='m'||a!=ED?.id)ED=null;
  if(pg!='m')listHash=location.hash.slice(1);
- if(pg=='imp')return importPage();if(pg=='set')return settings();
+ if(!isAdmin()&&!localStorage.me)return chooseMe();
+ if(pg=='cup')return cupPage();if(pg=='al'&&isAdmin())return alertsPage();if(pg=='t'){header(a=='none'?'بلاد من غير فني':techName(a));v.innerHTML=villageGrid(a);return}
+ if(pg=='imp'&&isAdmin())return importPage();if(pg=='set')return settings();
  if(pg=='s'){header('بحث في كل البلاد');v.innerHTML=SB;searchBox('');return $('#s').focus()}
  if(pg=='m'){cur=M.find(m=>m.id==a);if(cur)return meter(cur)}
  if(pg=='n')return addForm(a);
  const enc=encodeURIComponent;
  if(pg=='u'){const all=M.filter(m=>m.unit==a&&!m.merged);header(a);
-  if(!b){v.innerHTML=SB+'<div class="grid">'+Object.keys(GN).sort().map(g=>tile(`u/${enc(a)}/${g}`,GN[g],all.filter(m=>grp(m)==g))).join('')+'</div><p><button class="p" id="add">➕ إضافة عداد جديد</button></p>';
+  if(!b){v.innerHTML=LEGEND+SB+'<div class="grid">'+Object.keys(GN).sort().map(g=>tile(`u/${enc(a)}/${g}`,GN[g],all.filter(m=>grp(m)==g))).join('')+'</div><p><button class="p" id="add">➕ إضافة عداد جديد</button></p>';
    $('#add').onclick=()=>{pre='';location.hash='n/'+enc(a)};return searchBox(a)}
   const G=all.filter(m=>grp(m)==b);header(a+' | '+GN[b]+(c?' | '+c:''));
   if(b=='c')return listOf(G);
   if(c)return listOf(G.filter(m=>inCat(m,c)));
   v.innerHTML='<div class="grid">'+CATS.map(k=>[k,G.filter(m=>inCat(m,k))]).filter(x=>x[1].length).map(([k,l])=>tile(`u/${enc(a)}/${b}/${k}`,k,l)).join('')+'</div>'+(G.length?'':'<p>مفيش عدادات في القسم ده.</p>');return}
- header('بلاد السنبلاوين');
- v.innerHTML=`<button class="p" style="width:100%" onclick="location.hash='s'">🔍 بحث في كل البلاد</button><p>اضغط على أي بلد في الخريطة:</p><div class="map"><img src="map.png" alt="خريطة المركز" id="map"></div><div id="pick"></div>`+nextBox()+`<p class="res">🚨 محتاج لجنة: ${M.filter(m=>!m.merged&&committee(m)=='نعم').length}</p><input id="vq" placeholder="دور على بلد"><div class="grid" id="vl"></div><button onclick="location.hash='imp'">📥 شغل الفنيين من الواتس</button>`;
- const draw=()=>{const q=norm($('#vq').value);$('#vl').innerHTML=villages().filter(x=>norm(x.name).includes(q)).sort((x,y)=>x.line-y.line||x.o-y.o).map(vTile).join('')};$('#vq').oninput=draw;draw();
- $('#map').onclick=tapMap}
+ home()}
 
 function addForm(unit){header('عداد جديد - '+unit);
  const f=(id,l,num)=>`<label>${l}<input id="${id}" ${num?'type="number" step="any" inputmode="decimal"':''}></label>`;
@@ -188,7 +194,7 @@ const missing=(m,pc,ps)=>{const r=m.r;
 async function shrink(f){const im=await createImageBitmap(f),s=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.65)}
 function sheet(html){$('#sheet')?.remove();const d=document.createElement('div');d.id='sheet';d.innerHTML=`<div>${html}<button id="x" style="width:100%">إلغاء</button></div>`;document.body.append(d);$('#x').onclick=()=>d.remove()}
 const closeSheet=()=>$('#sheet')?.remove();
-function actions(m){sheet(`<b>${esc(m.name)}</b><p>${esc(m.serial)} | ${esc(m.unit)}</p><button class="p" id="am" style="width:100%;margin-bottom:6px">↪ نقل لبلد تانية</button><button class="p" id="ag" style="width:100%;margin-bottom:6px">🔗 دمج مع عداد تاني</button>`);
+function actions(m){if(!isAdmin())return;sheet(`<b>${esc(m.name)}</b><p>${esc(m.serial)} | ${esc(m.unit)}</p><button class="p" id="am" style="width:100%;margin-bottom:6px">↪ نقل لبلد تانية</button><button class="p" id="ag" style="width:100%;margin-bottom:6px">🔗 دمج مع عداد تاني</button>`);
  $('#am').onclick=()=>moveSheet(m);$('#ag').onclick=()=>mergeSheet(m)}
 function moveSheet(m){sheet(`<b>انقل «${esc(m.name)}» إلى:</b><input id="mq" placeholder="اكتب اسم البلد"><div id="ml"></div>`);
  const draw=()=>{const q=norm($('#mq').value);$('#ml').innerHTML=units().filter(u=>u!=m.unit&&norm(u).includes(q)).map(u=>`<button style="width:100%" data-u="${esc(u)}">${esc(u)}</button>`).join('')};
@@ -207,15 +213,16 @@ async function merge(a,b){
  a.r.note=[a.r.note,'اتدمج معاه: '+b.name+' | رقم '+b.serial+' | '+b.unit].filter(Boolean).join('\n');
  ED=null;b.merged=a.id;await save(a);await save(b);closeSheet();render();sync()}
 let timer,held=false,start;
-addEventListener('pointerdown',e=>{const el=e.target.closest('.meter[data-id]');held=false;if(!el)return;start=[e.clientX,e.clientY];timer=setTimeout(()=>{held=true;const m=M.find(x=>x.id==el.dataset.id);if(m)actions(m)},600)});
+addEventListener('pointerdown',e=>{const el=e.target.closest('.meter[data-id],.tech[data-tech]');held=false;if(!el)return;start=[e.clientX,e.clientY];timer=setTimeout(()=>{held=true;if(el.dataset.tech){if(isAdmin()&&el.dataset.tech!='none')rename(el.dataset.tech);return}const m=M.find(x=>x.id==el.dataset.id);if(m)actions(m)},600)});
 addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>12)clearTimeout(timer)});
 for(const t of['pointerup','pointercancel'])addEventListener(t,()=>clearTimeout(timer));
-addEventListener('click',e=>{if(held&&e.target.closest('.meter')){e.stopPropagation();e.preventDefault();held=false}},true);
-addEventListener('contextmenu',e=>{if(e.target.closest('.meter'))e.preventDefault()});
+addEventListener('click',e=>{if(held&&e.target.closest('.meter,.tech')){e.stopPropagation();e.preventDefault();held=false}},true);
+addEventListener('contextmenu',e=>{if(e.target.closest('.meter,.tech'))e.preventDefault()});
 
 let ED=null;
 const OBS=['العداد سليم','الشاشة مطفية','العداد محروق','الأختام مفكوكة أو ناقصة','وصلة خارجية','المكان مهدوم','أرض فضاء','مغلق بصفة دائمة','النشاط متغير','العنوان غلط','محتاج تغيير عداد'];
 async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:real.unit,photos:{}};
+ if(!isAdmin()&&done(real))return readOnly(real,await getPhoto(real.id));
  const m={...real,r:ED.r,unit:ED.unit},draftPhoto=x=>x in ED.photos?ED.photos[x]:getPhoto(m.id+x);if(m.r.toCard&&!m.r.conv)m.r.conv='كارت';const pc=await draftPhoto(':card'),ps=await draftPhoto(':spare'),photo=await draftPhoto('');header(m.name);const r=m.r,v=$('#v'),card=isCard(m);
  const inp=(k,l,type='text')=>`<label>${l}<input data-k="${k}" type="${type}" ${type=='number'?'inputmode="decimal" step="any"':''} value="${esc(r[k])}"></label>`;
  const pick=(x,data)=>`<div class="grid"><label class="tile btnl">📷 صوّر<input type="file" accept="image/*" capture="environment" data-ph="${x}" hidden></label><label class="tile btnl">🖼 من الاستوديو<input type="file" accept="image/*" data-ph="${x}" hidden></label></div>${data?`<div class="zoom"><img class="ph" src="${data}" onclick="this.classList.toggle('big')"></div><small>اضغط على الصورة للتكبير</small> <button data-del="${x}">🗑 امسح الصورة</button>`:''}`;
@@ -237,7 +244,7 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
  ${r.spare?inp('spareNo','رقم العداد التاني')+'<div id="f_spareNo"></div>'+inp('spareRead','قراءة العداد التاني','number')+'<p>صورة العداد التاني</p>'+pick(':spare',ps):''}
  ${sel('dup','التكرار',[['','لسه ما اتحددش'],...['مش مكرر','عداد مكرر','مواطن له عدادين'].map(x=>[x,x])])}
  ${sel('committee','محتاج لجنة؟',[['','تلقائي'],['نعم','نعم'],['لا','لا']])}<div class="res" id="cm"></div>
- ${T.length?`${sel('solved','نتيجة الملاحظة',[['','لسه ما اتحددتش'],...['اتحلت','لسه محتاجة مراجعة','الملاحظة غلط'].map(x=>[x,x])])}`:''}
+ ${T.length||done(m)?`${sel('solved','نتيجة الملاحظة',[['','لسه ما اتحددتش'],...['اتحلت','لسه محتاجة مراجعة','الملاحظة غلط'].map(x=>[x,x])])}`:''}
  <button id="gps">📍 حدد موقعي</button><div id="loc"></div>
  <label>نقل لبلد تانية<select id="mv">${[...new Set([m.unit,...units()])].map(u=>`<option ${u==m.unit?'selected':''}>${u}</option>`).join('')}</select></label>
  <details><summary>بيانات العداد من الملف</summary>${Object.entries(m.d).map(([k,x])=>`<div>${esc(k)}: <b>${esc(x)}</b></div>`).join('')}</details>${visitLog(m)}${done(m)?'<button id="nv">🔁 بدء مرور جديد</button>':''}
@@ -246,6 +253,7 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
  v.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ED.photos[b.dataset.del]=null;again()});
  v.querySelectorAll('[data-obs]').forEach(c=>c.onchange=()=>r.obs=[...v.querySelectorAll('[data-obs]:checked')].map(x=>x.dataset.obs).join('، '));
  if($('#nv'))$('#nv').onclick=()=>newVisit(real);
+ if(!isAdmin()){$('#mv').parentElement.remove();$('#act').remove();$('#um')?.remove();$('#nv')?.remove()}
  showFound(m);
  const show=()=>{const j=judge(m);$('#sm').textContent=match(m);$('#cm').textContent=committee(m)=='نعم'?'🚨 محتاج لجنة '+reasons(m).join('، '):'';$('#rd').textContent=j.v?(j.diff!=null?`الفرق ${j.diff} | الاستهلاك ${j.c} | `:'')+j.v:''};show();
  const loc=()=>{if(r.lat)$('#loc').innerHTML=`<p>${r.lat}, ${r.lng} (دقة ${r.acc} م)</p>`+(navigator.onLine?`<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${r.lng-.003},${r.lat-.002},${+r.lng+.003},${+r.lat+.002}&marker=${r.lat},${r.lng}"></iframe>`:'')};loc();
@@ -253,39 +261,36 @@ async function meter(real){if(ED?.id!=real.id)ED={id:real.id,r:{...real.r},unit:
   if(k=='conv'||e.type=='checkbox')return again();show();showFound(m)});
  v.querySelectorAll('[data-ph]').forEach(el=>el.onchange=async e=>{const f=e.target.files[0],x=el.dataset.ph;if(!f)return;ED.photos[x]=await shrink(f);again()});
  $('#gps').onclick=()=>{$('#loc').textContent='جاري تحديد الموقع…';navigator.geolocation.getCurrentPosition(p=>{r.lat=p.coords.latitude.toFixed(6);r.lng=p.coords.longitude.toFixed(6);r.acc=Math.round(p.coords.accuracy);loc()},()=>$('#loc').textContent='تعذر تحديد الموقع: شغّل الـ GPS.',{enableHighAccuracy:true,timeout:30000})};
- $('#mv').onchange=e=>{ED.unit=m.unit=e.target.value};
- $('#act').onclick=()=>actions(real);
+ if($('#mv'))$('#mv').onchange=e=>{ED.unit=m.unit=e.target.value};
+ if($('#act'))$('#act').onclick=()=>actions(real);
  if($('#um'))$('#um').onclick=async()=>{for(const x of M.filter(x=>x.merged==m.id)){x.merged='';await save(x)}meter(real);sync()};
  $('#ok').onclick=async()=>{$('#ok').disabled=true;try{
    for(const [x,p] of Object.entries(ED.photos)){if(p){await req(store('p',1).put(p,m.id+x));r['newPhoto'+x]=1}else{await req(store('p',1).delete(m.id+x));delete r['newPhoto'+x];delete r['url'+x]}}
-   const t=M.find(x=>x.id==real.id)||real;if(ED.unit!=t.unit){t.unit=ED.unit;t.moved=1}r.saved=1;delete r.draft;r.at=Date.now();t.r=r;await save(t)}
+   const t=M.find(x=>x.id==real.id)||real;if(ED.unit!=t.unit){t.unit=ED.unit;t.moved=1}r.saved=1;delete r.draft;if(!isAdmin()){r.techId=localStorage.me;r.tech=techName(r.techId)}r.at=Date.now();t.r=r;await save(t)}
   catch(x){$('#ok').disabled=false;return alert('الحفظ فشل: '+x.message)}ED=null;location.hash=listHash;sync()}}
 
 const changed=(before,now)=>{const n=String(now??'').trim();return n&&n!==String(before??'').trim()?n:''};
-const row=m=>{const r=m.r,j=judge(m),code=m.d['كود المشترك']??'',k0=m.d['ثابت القياس']??'',p=periods(m),before=m.h?.at(-1),s1=changed(m.serial,r.serial),c1=changed(code,r.code),k1=changed(k0,r.k);return{'المعرف':m.id,'مدمج في':m.merged||'',...Object.fromEntries(Object.entries(m.d).map(([k,x])=>['الملف: '+k,x])),'البلد':m.unit,'كود المنطقة':m.d['منطقة']??'','اليومية':m.d['يومية']??'','قري':qura(m),'الفئة':m.cat,'الاسم':m.name,'العنوان':m.d['العنوان']??m.d['العنوان (قراءة آلية)']??'','رقم العداد المسجل':m.serial,'رقم العداد بعد التعديل':s1,'كود المشترك قبل التعديل':code,'كود المشترك بعد التعديل':c1,'ثابت القياس قبل التعديل':k0,'ثابت القياس بعد التعديل':k1,'اللي اتعدل':[s1&&'رقم العداد',c1&&'كود المشترك',k1&&'ثابت القياس'].filter(Boolean).join('، '),'عداد جديد':m.isNew?'نعم':'','كارت':isCard(m)?'نعم':'لا','تم المرور':done(m)?'نعم':'لا','الحالة':r.status||'','تاريخ المرور':r.at?new Date(r.at).toLocaleString('ar-EG'):'','رقم العداد على الطبيعة':r.serial||'','المطابقة':match(m),'القراءة السابقة':m.prev,'القراءة الحالية':r.reading??'','ثابت القياس':r.k||'','الفرق':j.diff??'','الاستهلاك':j.c??'','متوسط الاستهلاك':m.avg,'التقييم':j.v||'','الملاحظة (اختيارات)':r.obs||'','ملاحظات':r.note||'','الفني':r.tech||'','رقم العداد الفعلي':r.serial||'','القراءة الفعلية':r.reading??'','الملاحظة بعد التعديل':r.fix??'','نتيجة الملاحظة':r.solved||'','الموقع':r.lat?r.lat+','+r.lng:'','X':r.lng||'','Y':r.lat||'','رابط الصورة':r.url||'','المرحلة':GN[grp(m)],'محتاج لجنة':committee(m),'سبب اللجنة':reasons(m).join('، '),'نوع التحويل':r.conv||'','رقم العداد الجديد':r.cardNo||'','كود العداد الجديد':r.cardCode||'','قراءة أو رصيد العداد الجديد':r.cardBal||'','رقم الشريحة':r.sim||'','رابط صورة العداد الجديد':r['url:card']||'','عداد احتياطي':r.spare?'نعم':'','رقم العداد التاني':r.spareNo||'','بيانات العداد التاني من الشيت':r.spareNo&&lookup(m,r.spareNo)?info(lookup(m,r.spareNo)):'','قراءة العداد التاني':r.spareRead||'','رابط صورة الاحتياطي':r['url:spare']||'','التكرار':r.dup||'','نفس رقم العداد':where(sameSerial(m)),'نفس الاسم':where(sameName(m)),'تاريخ آخر مرور':lastAt(m)?day(lastAt(m)):'','تاريخ المرور السابق':before?day(before.at):'','قراءة المرور السابق':before?.reading??'','استهلاك المرور السابق':before?.cons??'','أيام الفترة':done(m)?p.at(-1).days:'','المتوسط اليومي':done(m)?p.at(-1).daily:'','سجل المرورات':p.map(x=>day(x.at)+': '+x.reading+' ('+x.status+')').join(' | ')}};
-async function exportXlsx(){const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('المرور',{views:[{rightToLeft:true,state:'frozen',ySplit:1}]});
- const H=Object.keys(row(M[0]));ws.columns=[...H,'الصورة','صورة العداد الجديد','صورة الاحتياطي'].map(h=>({header:h,width:h=='المعرف'?8:18}));ws.getRow(1).font={bold:true};
- for(const m of M){const x=ws.addRow(Object.values(row(m)));let i=0;for(const s of Object.keys(PH)){const p=await getPhoto(m.id+s);if(p){x.height=90;ws.addImage(wb.addImage({base64:p,extension:'jpeg'}),{tl:{col:H.length+i,row:x.number-1},ext:{width:120,height:115}})}i++}}
- const rp=wb.addWorksheet('تقرير المرور',{views:[{rightToLeft:true}]}),K=['الاسم','البلد','رقم العداد المسجل','متوسط الاستهلاك','الحالة','القراءة الحالية','محتاج لجنة','الفني','الملاحظة (اختيارات)','ملاحظات','تاريخ المرور'];
- rp.columns=K.map(k=>({header:k,width:k=='ملاحظات'?45:18}));rp.getRow(1).font={bold:true};M.filter(m=>done(m)&&!m.merged).forEach(m=>{const x=row(m);rp.addRow(K.map(k=>x[k]))});
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.download='مرور_السنبلاوين_'+new Date().toISOString().slice(0,10)+'.xlsx';a.click()}
-
+const row=m=>{const r=m.r,j=judge(m),code=m.d['كود المشترك']??'',k0=m.d['ثابت القياس']??'',p=periods(m),before=m.h?.at(-1),s1=changed(m.serial,r.serial),c1=changed(code,r.code),k1=changed(k0,r.k);return{'المعرف':m.id,'مدمج في':m.merged||'',...Object.fromEntries(Object.entries(m.d).map(([k,x])=>['الملف: '+k,x])),'البلد':m.unit,'كود المنطقة':m.d['منطقة']??'','اليومية':m.d['يومية']??'','قري':qura(m),'الفئة':m.cat,'الاسم':m.name,'العنوان':m.d['العنوان']??m.d['العنوان (قراءة آلية)']??'','رقم العداد المسجل':m.serial,'رقم العداد بعد التعديل':s1,'كود المشترك قبل التعديل':code,'كود المشترك بعد التعديل':c1,'ثابت القياس قبل التعديل':k0,'ثابت القياس بعد التعديل':k1,'اللي اتعدل':[s1&&'رقم العداد',c1&&'كود المشترك',k1&&'ثابت القياس'].filter(Boolean).join('، '),'عداد جديد':m.isNew?'نعم':'','كارت':isCard(m)?'نعم':'لا','تم المرور':done(m)?'نعم':'لا','الحالة':r.status||'','تاريخ المرور':r.at?new Date(r.at).toLocaleString('ar-EG'):'','رقم العداد على الطبيعة':r.serial||'','المطابقة':match(m),'القراءة السابقة':m.prev,'القراءة الحالية':r.reading??'','ثابت القياس':r.k||'','الفرق':j.diff??'','الاستهلاك':j.c??'','متوسط الاستهلاك':m.avg,'التقييم':j.v||'','الملاحظة (اختيارات)':r.obs||'','ملاحظات':r.note||'','الفني':r.tech||'','كود الفني':r.techId||'','اتراجع':r.resolved||'','رقم العداد الفعلي':r.serial||'','القراءة الفعلية':r.reading??'','الملاحظة بعد التعديل':r.fix??'','نتيجة الملاحظة':r.solved||'','الموقع':r.lat?r.lat+','+r.lng:'','X':r.lng||'','Y':r.lat||'','رابط الصورة':r.url||'','المرحلة':GN[grp(m)],'محتاج لجنة':committee(m),'سبب اللجنة':reasons(m).join('، '),'نوع التحويل':r.conv||'','رقم العداد الجديد':r.cardNo||'','كود العداد الجديد':r.cardCode||'','قراءة أو رصيد العداد الجديد':r.cardBal||'','رقم الشريحة':r.sim||'','رابط صورة العداد الجديد':r['url:card']||'','عداد احتياطي':r.spare?'نعم':'','رقم العداد التاني':r.spareNo||'','بيانات العداد التاني من الشيت':r.spareNo&&lookup(m,r.spareNo)?info(lookup(m,r.spareNo)):'','قراءة العداد التاني':r.spareRead||'','رابط صورة الاحتياطي':r['url:spare']||'','التكرار':r.dup||'','نفس رقم العداد':where(sameSerial(m)),'نفس الاسم':where(sameName(m)),'تاريخ آخر مرور':lastAt(m)?day(lastAt(m)):'','تاريخ المرور السابق':before?day(before.at):'','قراءة المرور السابق':before?.reading??'','استهلاك المرور السابق':before?.cons??'','أيام الفترة':done(m)?p.at(-1).days:'','المتوسط اليومي':done(m)?p.at(-1).daily:'','سجل المرورات':p.map(x=>day(x.at)+': '+x.reading+' ('+x.status+')').join(' | ')}};
 let busy=false;
 async function sync(){const url=SCRIPT_URL,key=localStorage.pass;if(!url||busy||!navigator.onLine)return;busy=true;
  const post=async b=>{const j=await(await fetch(url,{method:'POST',body:JSON.stringify({key,...b})})).json();if(j.error)throw Error(j.error);return j};
  try{let q;while((q=M.filter(m=>m.dirty).slice(0,40)).length){
    const one=q.find(m=>pending(m)!==undefined);if(one)q=[one];const x=one?pending(one):'';
    const times=q.map(m=>m.t),res=await post({rows:q.map(row),times,photo:one?await getPhoto(one.id+x):null,field:PH[x]});
+   const no=new Set(res.rejected||[]);for(const m of q.filter(m=>no.has(m.id))){m.dirty=0;m.t=0;for(const k in PH)delete m.r['newPhoto'+k];await req(store('m',1).put(m))}
+   if(no.size){alert('فيه '+no.size+' عداد متسجل قبل كده ومتغيرش. بلّغ المسؤول.');continue}
    for(let i=0;i<q.length;i++){const m=q[i];if(one){m.r['url'+x]=res.url;delete m.r['newPhoto'+x]}if(m.t==times[i]&&!one)m.dirty=0;await req(store('m',1).put(m))}}
-  const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة (اختيارات)':'obs','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};
-  for(const s of (await post({pull:1})).rows){const m=M.find(x=>x.id==s['المعرف']);if(!m||m.dirty||!(s.t>m.t))continue;
-   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['البلد']&&s['البلد']!=m.unit){m.unit=s['البلد'];m.moved=1}if('مدمج في' in s)m.merged=s['مدمج في']||'';m.t=s.t;if(s['تم المرور']=='نعم'){m.r.saved=1;delete m.r.draft}if(s['Y']){m.r.lat=String(s['Y']);m.r.lng=String(s['X'])}if(m.r.status&&!m.r.at)m.r.at=s.t;await req(store('m',1).put(m))}
+  const F={'الحالة':'status','رقم العداد على الطبيعة':'serial','القراءة الحالية':'reading','ثابت القياس':'k','ملاحظات':'note','الملاحظة (اختيارات)':'obs','الملاحظة بعد التعديل':'fix','نتيجة الملاحظة':'solved','كود المشترك بعد التعديل':'code'};Object.assign(F,{'الفني':'tech','كود الفني':'techId','اتراجع':'resolved','نوع التحويل':'conv','رقم العداد الجديد':'cardNo','كود العداد الجديد':'cardCode','قراءة أو رصيد العداد الجديد':'cardBal','رقم الشريحة':'sim','رقم العداد التاني':'spareNo','قراءة العداد التاني':'spareRead','التكرار':'dup','رابط الصورة':'url','رابط صورة العداد الجديد':'url:card','رابط صورة الاحتياطي':'url:spare'});
+  for(const s of (await post({pull:1})).rows){let m=M.find(x=>x.id==s['المعرف']);
+   if(!m&&s['عداد جديد']=='نعم'){m={id:s['المعرف'],orig:s['البلد'],isNew:1,unit:s['البلد'],cat:s['الفئة'],card:s['كارت']=='نعم',name:String(s['الاسم']),serial:String(s['رقم العداد المسجل']),prev:s['القراءة السابقة'],avg:'',d:{'العنوان':s['العنوان']},r:{},t:0};M.push(m)}if(!m||m.dirty||!(s.t>m.t))continue;
+   for(const h in F)if(h in s)m.r[F[h]]=String(s[h]??'');if(s['البلد']&&s['البلد']!=m.unit){m.unit=s['البلد'];m.moved=1}if('مدمج في' in s)m.merged=s['مدمج في']||'';m.t=s.t;if(s['تم المرور']=='نعم'){m.r.saved=1;delete m.r.draft}if(s['Y']){m.r.lat=String(s['Y']);m.r.lng=String(s['X'])}if('عداد احتياطي' in s)m.r.spare=s['عداد احتياطي']=='نعم'?'1':'';if(done(m))m.r.at=s.t;await req(store('m',1).put(m))}
   localStorage.last=new Date().toLocaleString('ar-EG');
  }catch(e){console.warn(e);localStorage.last='فشلت المزامنة: '+e.message}busy=false;$('#title')&&header($('#title').textContent)}
 
 async function loadMaster(key){
  const j=await(await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({key,master:1})})).json();
  if(j.error)throw Error(j.error);
+ localStorage.role=j.role||'admin';localStorage.names=JSON.stringify(j.names||{});
  if(location.hash.startsWith('#m/')||location.hash.startsWith('#n/'))return;
  await importSheets(j.sheets)}
 async function refresh(){if(!localStorage.pass||!navigator.onLine)return;
@@ -293,12 +298,13 @@ async function refresh(){if(!localStorage.pass||!navigator.onLine)return;
 function activate(t){const k=String(t).trim(),i=k.indexOf('#k=');localStorage.pass=i<0?k:decodeURIComponent(k.slice(i+3))}
 function login(){header('بلاد السنبلاوين');
  const err=String(localStorage.last||'').startsWith('فشل')?localStorage.last:'';
- $('#v').innerHTML=localStorage.pass&&!err?'<p>بحمّل العدادات لأول مرة… استنى شوية.</p>':`<p class="tips">افتح رابط التفعيل اللي وصلك، أو الصقه هنا مرة واحدة.</p><input id="key" autocomplete="off"><button class="p" id="go">تمام</button><p>${esc(err)}</p>`;
+ $('#v').innerHTML=localStorage.pass&&!err?'<p>بحمّل العدادات لأول مرة… استنى شوية.</p>':`<p class="tips">اكتب كلمة السر مرة واحدة.</p><input id="key" autocomplete="off"><button class="p" id="go">تمام</button><p>${esc(err)}</p>`;
  if($('#go'))$('#go').onclick=()=>{activate($('#key').value);localStorage.last='';render();refresh()}}
-function settings(){header('الإعدادات');$('#v').innerHTML=`<label>هدف اليوم<input id="goal" type="number" value="${esc(localStorage.goal||30)}"></label>
- <button class="p" id="sy">حدّث من الشيت</button> <button id="ex">نزّل شيت Excel بالصور</button><p id="msg">${esc(localStorage.last)}</p><button id="ln">📋 انسخ رابط التفعيل للفني</button>`;
- $('#ln').onclick=()=>{const u=location.origin+location.pathname+'#k='+encodeURIComponent(localStorage.pass||'');navigator.clipboard.writeText(u).then(()=>alert('اتنسخ. ابعته للفني بس.'),()=>prompt('انسخ الرابط',u))};
- $('#goal').onchange=e=>localStorage.goal=e.target.value;
+function settings(){header('الإعدادات');$('#v').innerHTML=`${isAdmin()?`<label>سعر الكيلووات بالجنيه (للإحصائية)<input id="price" type="number" step="any" value="${esc(localStorage.price)}"></label>`:''}
+ <label>كلمة السر (غيّرها هنا من غير ما تمسح أي بيانات)<input id="pw" autocomplete="off" placeholder="اكتب الجديدة بس لو اتغيرت"></label><button class="p" id="sy">حدّث من الشيت</button> <button id="ex">نزّل شيت Excel بالصور</button><p id="msg">${esc(localStorage.last)}</p>`;
+
+ if(!isAdmin()){$('#ex').remove();}$('#pw').onchange=async e=>{const k=e.target.value.trim();if(!k)return;localStorage.pass=k;localStorage.last='';$('#msg').textContent='بجرب كلمة السر…';await refresh();if($('#msg'))$('#msg').textContent=localStorage.last||'تمام ✅'};
+ if($('#price'))$('#price').onchange=e=>localStorage.price=e.target.value;
  $('#sy').onclick=async()=>{$('#msg').textContent='جاري التحديث…';await refresh();if($('#msg'))$('#msg').textContent=localStorage.last||''};
  $('#ex').onclick=exportXlsx}
 
