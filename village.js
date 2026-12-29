@@ -14,10 +14,16 @@ function drawChart(type,title,labels,series){const c=document.createElement('can
  if(type=='donut'){const v=series[0].v,sum=v.reduce((a,b)=>a+b,0)||1;let s=-Math.PI/2;v.forEach((n,i)=>{const e=s+n/sum*2*Math.PI;g.beginPath();g.arc(270,265,180,s,e);g.arc(270,265,95,e,s,true);g.fillStyle=col[i%8];g.fill();s=e;g.fillRect(850,90+i*40,22,22);g.fillStyle='#222';g.textAlign='right';g.fillText(`${labels[i]}: ${n} (${Math.round(n*100/sum)}%)`,835,108+i*40)});g.textAlign='center';g.font='bold 40px Tahoma';g.fillText(String(v.reduce((a,b)=>a+b,0)),270,278)}
  else{const max=Math.max(1,...series.flatMap(s=>s.v)),w=780/labels.length;labels.forEach((l,i)=>{const x=870-(i+1)*w;series.forEach((s,j)=>{const bw=w*.7/series.length,h=s.v[i]/max*300,bx=x+w*.15+(series.length-1-j)*bw;g.fillStyle=col[j];g.fillRect(bx,400-h,bw-4,h);g.fillStyle='#222';g.fillText(String(s.v[i]),bx+bw/2,392-h)});g.fillStyle='#222';g.fillText(l,x+w/2,428)});series.forEach((s,j)=>{g.fillStyle=col[j];g.fillRect(860-j*230,450,18,18);g.fillStyle='#222';g.textAlign='right';g.fillText(s.n,850-j*230,466)})}
  return c.toDataURL('image/png')}
-async function villageReport(){const msg=t=>{const e=$('#msg');if(e)e.textContent=t};
+function progressBox(){$('#prog')?.remove();const d=document.createElement('div');d.id='prog';d.style.cssText='position:fixed;inset:0;background:#000a;z-index:30;display:flex;align-items:center;justify-content:center;padding:20px';
+ d.innerHTML='<div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:420px;text-align:center"><p id="pt" style="font-weight:bold">⏳ بجهز التقرير…</p><div class="bar"><i id="pb" style="width:0"></i></div><p id="pn"></p><div id="pa"></div><button id="pc" style="width:100%;margin-top:8px">إغلاق</button></div>';document.body.append(d);$('#pc').onclick=()=>d.remove();return d}
+async function villageReport(){const ui=progressBox();try{await buildVillage(ui)}catch(e){console.error(e);if(ui.isConnected){$('#pt').textContent='❌ التقرير ما اتعملش';$('#pn').textContent=e.message}}}
+async function buildVillage(ui){const msg=t=>{const e=$('#pt');if(e)e.textContent='⏳ '+t};
  const wb=new ExcelJS.Workbook(),view=[{rightToLeft:true,state:'frozen',ySplit:2,xSplit:2}];
  const D=M.filter(m=>inRep(m)&&done(m)).sort((a,b)=>a.unit.localeCompare(b.unit,'ar')),imgs=new Map();
- const image=async(m,x)=>{const k=m.id+x;if(!imgs.has(k)){const p=await photoFor(m,x);imgs.set(k,p?wb.addImage({base64:p,extension:'jpeg'}):null)}return imgs.get(k)};
+ const image=async(m,x)=>{const k=m.id+x;if(!imgs.has(k)){const p=await getPhoto(m.id+x);imgs.set(k,p?wb.addImage({base64:p,extension:'jpeg'}):null)}return imgs.get(k)};
+ const jobs=D.flatMap(m=>['',':card'].filter(x=>x==''||m.r.conv).map(x=>[m,x]));let done_=0,miss=0;const total=jobs.length;
+ await Promise.all(Array.from({length:6},async()=>{while(jobs.length){if(!ui.isConnected)return;const [m,x]=jobs.shift();try{if(!await photoFor(m,x)&&m.r['url'+x]&&m.r['url'+x]!='-')miss++}catch(e){miss++}done_++;msg('بنزل الصور '+done_+' من '+total);const b=$('#pb');if(b)b.style.width=done_*100/total+'%'}}));
+ if(!ui.isConnected)return;
  const dash=wb.addWorksheet('الخلاصة',{views:[{rightToLeft:true,showGridLines:false}]});
  // عمود = [العنوان، القيمة، المجموعة: b قبل / a بعد / p صورة، العرض]
  const table=async(name,list,cols,top)=>{const ws=wb.addWorksheet(name,{views:view}),all=[['م',(m,i)=>i+1,'',5],...cols];
@@ -63,4 +69,6 @@ async function villageReport(){const msg=t=>{const e=$('#msg');if(e)e.textConten
  chart(drawChart('bar','التقدم حسب الفئة',V_CATS,[{n:'تم المرور',v:V_CATS.map(c=>P.filter(m=>m.cat==c&&done(m)).length)},{n:'المتبقي',v:V_CATS.map(c=>P.filter(m=>m.cat==c&&!done(m)).length)}]));
  const Z=visited.filter(zero);chart(drawChart('donut','عدادات الصفر اللي اتمر عليها',['ظهر عليها استهلاك','اتحولت لعداد تاني','لسه من غير استهلاك'],[{v:[Z.filter(m=>!m.r.conv&&judge(m).c>0).length,Z.filter(m=>m.r.conv).length,Z.filter(m=>!m.r.conv&&!(judge(m).c>0)).length]}]));
  if(st.length){const top=[...st].sort((a,b)=>b[1]-a[1]),few=top.slice(0,7),rest=top.slice(7).reduce((t,x)=>t+x[1],0);if(rest)few.push(['حالات أخرى',rest]);chart(drawChart('donut','توزيع نتائج المرور',few.map(x=>x[0]),[{v:few.map(x=>x[1])}]))}
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.download='مرور عدادات قرى السنبلاوين '+new Date().toISOString().slice(0,10)+'.xlsx';a.click();msg('الملف نزل ✅')}
+ msg('بكتب ملف الإكسل…');const blob=new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='مرور عدادات قرى السنبلاوين '+new Date().toISOString().slice(0,10)+'.xlsx';a.textContent='⬇ حمّل الملف';a.className='btn';a.style.cssText='display:block;background:#f4510b;color:#fff;text-decoration:none';
+ if(!ui.isConnected)return;$('#pa').append(a);$('#pt').textContent='✅ التقرير جاهز';$('#pn').textContent=D.length+' عداد'+(miss?' | '+miss+' صورة ما نزلتش':'');a.click()}

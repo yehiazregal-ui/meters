@@ -1,6 +1,6 @@
 // الصورة من الموبايل، ولو متصورة من موبايل فني تتسحب من Drive
 async function photoFor(m,x){let p=await getPhoto(m.id+x);const url=m.r['url'+x]=='-'?'':m.r['url'+x];
- if(!p&&url&&navigator.onLine){try{const j=await(await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({key:localStorage.pass,getPhoto:url})})).json();if(j.photo){p=j.photo;await req(store('p',1).put(p,m.id+x))}}catch(e){console.warn(e)}}
+ if(!p&&url&&navigator.onLine){try{const j=await(await fetch(SCRIPT_URL,{method:'POST',signal:AbortSignal.timeout(30000),body:JSON.stringify({key:localStorage.pass,getPhoto:url})})).json();if(j.photo){p=j.photo;await req(store('p',1).put(p,m.id+x))}}catch(e){console.warn(e)}}
  return p}
 const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
 const box={top:{style:'thin'},left:{style:'thin'},bottom:{style:'thin'},right:{style:'thin'}};
