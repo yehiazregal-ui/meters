@@ -1,9 +1,9 @@
 // تقارير المسؤول (PDF بالطباعة، وExcel) وقايمة المراجعة ✅
 const num=m=>judge(m).diff;
-const REPORTS={committee:['🚨 عدادات محتاجة لجنة',m=>committee(m)=='نعم'],closed:['🔒 العدادات المغلقة',m=>m.r.status=='المكان مغلق'],card:['💳 اتحولت كارت',m=>m.r.conv=='كارت'],smart:['📶 اتحولت سمارت',m=>m.r.conv=='smart'],digital:['🔢 اتحولت ديجيتال',m=>m.r.conv=='ديجيتال'],big:['🏭 اتحولت لكبار',m=>m.r.conv=='كبار'],
+const REPORTS={theft:['⚡ سرقة وتلاعب',m=>tamper(m)],committee:['🚨 عدادات محتاجة لجنة',m=>committee(m)=='نعم'],closed:['🔒 العدادات المغلقة',m=>m.r.status=='المكان مغلق'],card:['💳 اتحولت كارت',m=>m.r.conv=='كارت'],smart:['📶 اتحولت سمارت',m=>m.r.conv=='smart'],digital:['🔢 اتحولت ديجيتال',m=>m.r.conv=='ديجيتال'],big:['🏭 اتحولت لكبار',m=>m.r.conv=='كبار'],
  eng:['🛠 مرفوعة بالهندسة',m=>m.r.status=='مرفوع بالهندسة'],serial:['❓ رقم الشاسيه مختلف',m=>match(m)=='غير مطابق'],
  konst:['✖ ثابت ناقص أو محتاج تأكيد',m=>!isCard(m)&&(!m.r.k||String(m.r.obs||'').includes('الثابت محتاج تأكيد'))],diff:['± فرق في القراءة',m=>!!num(m)]};
-const ORDER=['eng','closed','card','smart','digital','big','serial','committee','diff','konst'];
+const ORDER=['theft','eng','closed','card','smart','digital','big','serial','committee','diff','konst'];
 const title=k=>REPORTS[k][0].replace(/^\S+ /,'');
 const primary=m=>ORDER.find(k=>REPORTS[k][1](m));
 const also=m=>ORDER.filter(k=>k!=primary(m)&&REPORTS[k][1](m)).map(title).join('، ');
@@ -16,6 +16,7 @@ const before=m=>[m.name,m.unit,m.serial,m.d['كود المشترك']??'',m.d['ي
 const found=(m,no)=>{const x=no&&lookup(m,no);return x?[x.name,x.d['يومية']??'',x.d['منطقة']??'',branch(x)]:['','','','']};
 const AFTER=['رقم الشاسيه الجديد','الاسم على المنظومة','اليومية','المنطقة','الفرع / الحساب'];
 function kashf(k){const r=m=>m.r;
+ if(k=='theft')return{after:['التصنيف','الشاسيه على الطبيعة','نتيجة المرور','الملاحظة زي ما اتكتبت','الإجراء'],row:m=>[flags(m).join('، '),r(m).serial||'',r(m).status||'',[r(m).obs,r(m).note,r(m).fix].filter(Boolean).join(' | '),'']};
  if(k=='serial')return{after:[...AFTER,'نتيجة المرور','مراجعة المنظومة'],row:m=>[r(m).serial,...found(m,r(m).serial),r(m).status||'','']};
  if(['card','smart','digital','big'].includes(k))return{after:[...AFTER,'الكود الجديد','نتيجة المرور'],row:m=>[r(m).cardNo||'',...found(m,r(m).cardNo),r(m).cardCode||'',r(m).status||'']};
  if(k=='eng')return{after:['نتيجة المرور','سبب الرفع (فسخ / تصفية / عطل)','التسوية / التصفية'],row:m=>[r(m).status,'','']};

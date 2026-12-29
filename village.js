@@ -5,8 +5,8 @@ const acct=m=>String(m.d['الحساب']??m.d['حساب / مرجع']??'').split(
 const inRep=m=>!m.merged&&(!isCard(m)||m.r.conv=='كارت');
 const newType=m=>({'كارت':'كارت','smart':'سمارت','ديجيتال':'ديجيتال','كبار':'كبار'})[m.r.conv]||'';
 const chg=(a,b)=>changed(a,b);
-const theft=m=>m.r.status=='توصيل خارج العداد'||/وصلة خارجية|الأختام|تلاعب|سرقة/.test(m.r.obs||'');
-const notes=m=>[m.r.status,m.r.obs,m.r.note].filter(Boolean).join(' | ');
+const theft=m=>tamper(m);
+const notes=m=>[m.r.status,m.r.obs,m.r.note,m.r.fix].filter(Boolean).join(' | ');
 const spareDup=m=>[linked(m).length?'له عداد بديل / مرتبط: '+linked(m).map(x=>x.serial||x.name).join('، '):'',m.r.spare&&m.r.spareNo?'احتياطي: '+m.r.spareNo:'',m.r.dup&&m.r.dup!='مش مكرر'?m.r.dup:sameSerial(m).length?'رقم الشاسيه مكرر':''].filter(Boolean).join(' | ');
 const noSerial=m=>!(+m.serial>999);
 function drawChart(type,title,labels,series){const c=document.createElement('canvas');c.width=900;c.height=480;const g=c.getContext('2d'),col=['#f4510b','#9aa0a6','#1f3864','#2e7d32','#c00000','#f9a825','#1565c0','#7b1fa2'];
@@ -38,6 +38,9 @@ async function buildVillage(ui){const msg=t=>{const e=$('#pt');if(e)e.textConten
  const reads=[['آخر قراءة',m=>m.prev,'',12],['القراءة الحديثة',m=>m.r.reading,'a',14],['فرق القراءة',m=>judge(m).diff,'',11]];
  const note=['ملاحظات نتيجة المرور',notes,'',40],sd=['بديل / مكرر',spareDup,'',26],pic=['صورة العداد','', 'p',17],pic2=['صورة العداد الجديد',':card','p',17];
  const base=[name,village,cat,day,zone,account,sub,['رقم الشاسيه',m=>m.serial,'b',15],['كود المشترك',m=>m.d['كود المشترك'],'b',14]];
+ const flagCol=['التصنيف',m=>flags(m).join('، '),'a',22];
+ await table('سرقة وتلاعب',D.filter(tamper),[name,village,cat,['رقم الشاسيه',m=>m.serial,'b',15],['الشاسيه على الطبيعة',m=>m.r.serial,'b',15],day,zone,account,sub,flagCol,...reads,pic,note]);
+ await table('الملاحظات',D.filter(m=>m.r.note||m.r.obs||m.r.fix),[name,village,cat,['رقم الشاسيه',m=>m.serial,'b',15],flagCol,['الحالة',m=>m.r.status,'',18],['الملاحظة زي ما اتكتبت',m=>[m.r.obs,m.r.note,m.r.fix].filter(Boolean).join(' | '),'',60],pic]);
  await table('كل العدادات',D,[name,village,cat,['اتغير لعداد تاني؟',m=>m.r.conv?'نعم':'لا','',10],
   ['نوع العداد',m=>m.r.type,'b'],['النوع بعد التحويل',newType,'a'],['كود المشترك',m=>m.d['كود المشترك'],'b'],['الكود بعد التعديل',m=>chg(m.d['كود المشترك'],m.r.code),'a'],['رقم الشاسيه',m=>m.serial,'b'],['الشاسيه بعد التعديل',m=>m.r.conv&&m.r.cardNo?m.r.cardNo:chg(m.serial,m.r.serial),'a'],
   day,zone,account,sub,['كود العداد الجديد',m=>m.r.cardCode,'a'],...reads,pic,pic2,note,sd]);
@@ -62,10 +65,12 @@ async function buildVillage(ui){const msg=t=>{const e=$('#pt');if(e)e.textConten
  [['تم المرور',visited.length+' من '+P.length,'FFF4510B'],['نسبة الإنجاز',pc(visited.length,P.length),'FF2E7D32'],['ك.و.س ظهرت بالزيادة',kwh,'FF1F3864'],['صفر ظهر عليها استهلاك',woke,'FF1565C0'],['عدادات اتحولت',conv.length,'FF7B1FA2'],['بيانات اتصححت',fixed,'FF555555']].forEach(([t,v,c],i)=>{merge(4,i*2+1,i*2+2,t,{font:{bold:true,color:{argb:'FFFFFFFF'}},fill:fill(c),alignment:mid});merge(5,i*2+1,i*2+2,v,{font:{bold:true,size:22,color:{argb:c}},border:box,alignment:mid})});dash.getRow(5).height=40;
  let r=7;const grid=(head,rows,hot)=>{[head,...rows].forEach((row,n)=>{row.forEach((v,i)=>{const a=i*2+1;merge(r,a,a+1,v,{border:box,alignment:mid,font:{bold:!n||hot,color:{argb:!n?'FFFFFFFF':hot?VC.red:'FF000000'}},fill:fill(!n?(hot?'FFC00000':'FF444F63'):hot?'FFFFC7CE':n%2?'FFF2F2F2':'FFFFFFFF')})});r++});r++};
  band(r++,'إحصائية حسب الفئة (من غير الكارت)');grid(['الفئة','الإجمالي','تم المرور','المتبقي','استهلاك صفر','غير صفر'],[...V_CATS,'الإجمالي'].map(c=>{const l=c=='الإجمالي'?P:P.filter(m=>m.cat==c),d=l.filter(done).length;return[c,l.length,d,l.length-d,l.filter(zero).length,l.length-l.filter(zero).length]}));
- band(r++,'حالات مهمة: سرقة وتلاعب وأعطال');grid(['لمبة تلاعب منورة','اشتباه سرقة تيار'],[[D.filter(m=>/تلاعب/.test(m.r.obs||'')).length,D.filter(m=>/سرقة/.test(m.r.obs||'')).length]],true);grid(['توصيل خارج العداد / وصلة','أختام مفكوكة','عداد محروق','عداد معطل','شاشة مطفية','إجمالي اشتباه التلاعب'],[[D.filter(m=>m.r.status=='توصيل خارج العداد'||/وصلة خارجية/.test(m.r.obs||'')).length,D.filter(m=>/الأختام/.test(m.r.obs||'')).length,D.filter(m=>/محروق/.test(m.r.obs||'')).length,D.filter(m=>m.r.status=='العداد معطل').length,D.filter(m=>/مطفية/.test(m.r.obs||'')).length,D.filter(theft).length]],true);
+ const fc=FLAGS.map(([n])=>[n,D.filter(m=>flags(m).includes(n)).length]);
+ band(r++,'حالات مهمة من الاختيارات والملاحظات المكتوبة');grid(['الحالة','عدد العدادات'],fc,true);grid(['إجمالي اشتباه السرقة والتلاعب (من غير تكرار)'],[[D.filter(tamper).length]],true);
  const st=ST.map(s=>[s,D.filter(m=>m.r.status==s).length]).filter(x=>x[1]);
  band(r++,'نتيجة المرور');grid(['الحالة','العدد','النسبة'],st.map(([s,n])=>[s,n,pc(n,D.length)]));
  band(r++,'الرسومات البيانية');const chart=(u)=>{dash.addImage(wb.addImage({base64:u,extension:'png'}),{tl:{col:1,row:r},ext:{width:900,height:480}});r+=26};
+ if(fc.some(x=>x[1]))chart(drawChart('donut','السرقة والتلاعب والأعطال',fc.filter(x=>x[1]).map(x=>x[0]),[{v:fc.filter(x=>x[1]).map(x=>x[1])}]));
  chart(drawChart('bar','التقدم حسب الفئة',V_CATS,[{n:'تم المرور',v:V_CATS.map(c=>P.filter(m=>m.cat==c&&done(m)).length)},{n:'المتبقي',v:V_CATS.map(c=>P.filter(m=>m.cat==c&&!done(m)).length)}]));
  const Z=visited.filter(zero);chart(drawChart('donut','عدادات الصفر اللي اتمر عليها',['ظهر عليها استهلاك','اتحولت لعداد تاني','لسه من غير استهلاك'],[{v:[Z.filter(m=>!m.r.conv&&judge(m).c>0).length,Z.filter(m=>m.r.conv).length,Z.filter(m=>!m.r.conv&&!(judge(m).c>0)).length]}]));
  if(st.length){const top=[...st].sort((a,b)=>b[1]-a[1]),few=top.slice(0,7),rest=top.slice(7).reduce((t,x)=>t+x[1],0);if(rest)few.push(['حالات أخرى',rest]);chart(drawChart('donut','توزيع نتائج المرور',few.map(x=>x[0]),[{v:few.map(x=>x[1])}]))}

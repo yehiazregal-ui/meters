@@ -37,6 +37,11 @@ if(ws.name=='الملخص')continue;
  out.forEach(applyOv);const tx=db.transaction('m','readwrite'),s=tx.objectStore('m');s.clear();out.forEach(m=>s.put(m));
  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=no});M=out;
 }
+// تصنيف الملاحظات المكتوبة بالإيد (بعد توحيد الحروف: ة=ه، أ=ا)
+const FLAGS=[['سرقة تيار',/سرق|سارق/],['لمبة تلاعب',/تلاعب|لمبه|لمبات|اللمبه|اللمبات/],['توصيل خارج العداد',/خارج العداد|توصيل (خارج|مباشر)|وصله (خارج|مباشر|غير|سرق)|وصلات|كوبري|جمبر|جنبر/],['أختام مفكوكة',/ختم|اختام|مفكوك/],['عداد محروق',/محروق|حريق/],['عداد معطل',/معطل|عطلان/],['شاشة مطفية',/مطفي|شاشه فاصله/]];
+const noteText=m=>norm([m.r.obs,m.r.note,m.r.fix].filter(Boolean).join(' ، ')).replace(/(لا يوجد|لا توجد|لايوجد|مفيش|مافيش|بدون) \S+/g,'');
+const flags=m=>{const t=noteText(m);return FLAGS.filter(([n,re])=>re.test(t)||m.r.status==n||(n=='عداد معطل'&&m.r.status=='العداد معطل')).map(f=>f[0])};
+const tamper=m=>flags(m).some(f=>FLAGS.slice(0,4).some(x=>x[0]==f));
 const norm=s=>String(s??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u0652ـ]/g,'').toLowerCase().trim();
 function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(c[j-1]+1,p[j]+1,p[j-1]+(a[i-1]==b[j-1]?0:1));p=c}return p[b.length]}
 const grams=s=>{const t=s.replace(/\s+/g,'');return new Set([...t].slice(1).map((c,i)=>t[i]+c))};
