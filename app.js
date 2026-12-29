@@ -38,10 +38,11 @@ if(ws.name=='الملخص')continue;
  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=no});M=out;
 }
 // تصنيف الملاحظات المكتوبة بالإيد (بعد توحيد الحروف: ة=ه، أ=ا)
-const FLAGS=[['سرقة تيار',/سرق|سارق/],['لمبة تلاعب',/تلاعب|لمبه|لمبات|اللمبه|اللمبات/],['توصيل خارج العداد',/خارج العداد|توصيل (خارج|مباشر)|وصله (خارج|مباشر|غير|سرق)|وصلات|كوبري|جمبر|جنبر/],['أختام مفكوكة',/ختم|اختام|مفكوك/],['عداد محروق',/محروق|حريق/],['عداد معطل',/معطل|عطلان/],['شاشة مطفية',/مطفي|شاشه فاصله/]];
+const METER_THEFT=/سرق(ه|ت)? (ال)?عداد(ات)?|عداد (ال)?مسروق|(ال)?عداد (اتسرق|مسروق)|(اتسرق|مسروق) (ال)?عداد/g;
+const FLAGS=[['سرقة عداد',new RegExp(METER_THEFT.source)],['سرقة تيار',/سرق|سارق/],['لمبة تلاعب',/تلاعب|لمبه|لمبات|اللمبه|اللمبات/],['توصيل خارج العداد',/خارج العداد|توصيل (خارج|مباشر)|وصله (خارج|مباشر|غير|سرق)|وصلات|كوبري|جمبر|جنبر/],['أختام مفكوكة',/ختم|اختام|مفكوك/],['عداد محروق',/محروق|حريق/],['عداد معطل',/معطل|عطلان/],['شاشة مطفية',/مطفي|شاشه فاصله/]];
 const noteText=m=>norm([m.r.obs,m.r.note,m.r.fix].filter(Boolean).join(' ، ')).replace(/(لا يوجد|لا توجد|لايوجد|مفيش|مافيش|بدون) \S+/g,'');
-const flags=m=>{const t=noteText(m);return FLAGS.filter(([n,re])=>re.test(t)||m.r.status==n||(n=='عداد معطل'&&m.r.status=='العداد معطل')).map(f=>f[0])};
-const tamper=m=>flags(m).some(f=>FLAGS.slice(0,4).some(x=>x[0]==f));
+const flags=m=>{const t=noteText(m);return FLAGS.filter(([n,re])=>re.test(n=='سرقة تيار'?t.replace(METER_THEFT,''):t)||m.r.status==n||(n=='عداد معطل'&&m.r.status=='العداد معطل')).map(f=>f[0])};
+const tamper=m=>flags(m).some(f=>FLAGS.slice(0,5).some(x=>x[0]==f));
 const norm=s=>String(s??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u0652ـ]/g,'').toLowerCase().trim();
 function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(c[j-1]+1,p[j]+1,p[j-1]+(a[i-1]==b[j-1]?0:1));p=c}return p[b.length]}
 const grams=s=>{const t=s.replace(/\s+/g,'');return new Set([...t].slice(1).map((c,i)=>t[i]+c))};
@@ -138,6 +139,7 @@ function tapMap(e){const b=e.target.getBoundingClientRect(),x=(e.clientX-b.left)
 let fwd=[],listHash='';
 function parentHash(){const h=location.hash.slice(1),[pg,a,b,c]=h.split('/');
  if(pg=='m')return listHash;
+ if(pg=='exq'||pg=='ext')return'ex';if(pg=='sh'||pg=='rep'){const g=decodeURIComponent(a||'').split(':')[0];return g=='q'?'exq':g=='tech'?'ext':'ex'}
  if(pg=='n')return'u/'+a;
  if(pg=='u'){if(c)return`u/${a}/${b}`;if(b)return'u/'+a;return isAdmin()?'t/'+(owners(decodeURIComponent(a))[0]||'none'):''}
  return''}
@@ -152,7 +154,7 @@ function render(){const [pg,a,b,c]=location.hash.slice(1).split('/').map(decodeU
  if(!localStorage.pass||!M.length)return login();if(pg!='m'||a!=ED?.id)ED=null;
  if(pg!='m')listHash=location.hash.slice(1);
  if(!isAdmin()&&!localStorage.me)return chooseMe();
- if(pg=='cup')return cupPage();if(pg=='al')return alertsPage();if(isAdmin()){if(pg=='ck')return checkPage();if(pg=='ex')return reportsPage();if(pg=='rep'&&REPORTS[a])return pdfPage(a);if(pg=='sh'&&REPORTS[a])return kashfPage(a)}if(pg=='del'&&isAdmin()){header('المحذوفات');const L=M.filter(m=>m.merged=='محذوف');v.innerHTML=L.map(m=>`<div class="tips">${esc(m.name)} | ${esc(m.serial)} | ${esc(m.unit)} <button data-re="${esc(m.id)}">↩ استرجاع</button></div>`).join('')||'<p>مفيش محذوفات.</p>';v.querySelectorAll('[data-re]').forEach(b=>b.onclick=async()=>{await sync();const m=M.find(x=>x.id==b.dataset.re);m.merged='';await save(m);render();sync()});return}if(pg=='rv'&&isAdmin())return reviewPage();if(pg=='t'){header(a=='none'?'بلاد من غير فني':techName(a));v.innerHTML=villageGrid(a);return}
+ if(pg=='cup')return cupPage();if(pg=='al')return alertsPage();if(isAdmin()){if(pg=='ck')return checkPage();if(pg=='ex')return reportsPage();if(pg=='exq')return groupPage('q');if(pg=='ext')return groupPage('tech');if(pg=='rep'&&(REPORTS[a]||a?.includes(':')))return pdfPage(a);if(pg=='sh'&&(REPORTS[a]||a?.includes(':')))return kashfPage(a)}if(pg=='del'&&isAdmin()){header('المحذوفات');const L=M.filter(m=>m.merged=='محذوف');v.innerHTML=L.map(m=>`<div class="tips">${esc(m.name)} | ${esc(m.serial)} | ${esc(m.unit)} <button data-re="${esc(m.id)}">↩ استرجاع</button></div>`).join('')||'<p>مفيش محذوفات.</p>';v.querySelectorAll('[data-re]').forEach(b=>b.onclick=async()=>{await sync();const m=M.find(x=>x.id==b.dataset.re);m.merged='';await save(m);render();sync()});return}if(pg=='rv'&&isAdmin())return reviewPage();if(pg=='t'){header(a=='none'?'بلاد من غير فني':techName(a));v.innerHTML=villageGrid(a);return}
  if(pg=='set')return settings();
  if(pg=='s'){header('بحث في كل البلاد');v.innerHTML=SB;searchBox('');return $('#s').focus()}
  if(pg=='m'){cur=M.find(m=>m.id==a);if(cur)return meter(cur)}
@@ -264,7 +266,7 @@ function linkSheet(cur){sheet(`<b>أنهي عداد في نفس المكان م�
  $('#ln').onclick=async()=>{const q=$('#lq').value.trim(),num=/^[\d٠-٩]+$/.test(q);
   const n={id:'new-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),isNew:1,unit:cur.unit,orig:cur.unit,cat:cur.cat,card:cur.card,name:num||!q?cur.name+' (2)':q,serial:num?norm(q):'',prev:'',avg:'',d:{'العنوان':cur.d['العنوان']||''},r:{}};
   await save(n);M.push(n);await addLink(cur,n);openMeter(n.id)}}
-const OBS=['العداد سليم','الشاشة مطفية','العداد محروق','الأختام مفكوكة أو ناقصة','وصلة خارجية','المكان مهدوم','أرض فضاء','مغلق بصفة دائمة','النشاط متغير','العنوان غلط','محتاج تغيير عداد','الثابت محتاج تأكيد','لمبة تلاعب منورة','اشتباه سرقة تيار'];
+const OBS=['العداد سليم','الشاشة مطفية','العداد محروق','الأختام مفكوكة أو ناقصة','وصلة خارجية','المكان مهدوم','أرض فضاء','مغلق بصفة دائمة','النشاط متغير','العنوان غلط','محتاج تغيير عداد','الثابت محتاج تأكيد','لمبة تلاعب منورة','اشتباه سرقة تيار','سرقة عداد'];
 async function paste(){const src=M.find(x=>x.id==localStorage.clip),[pg,a,g,c]=location.hash.slice(1).split('/').map(decodeURIComponent);if(!isAdmin()||!src||pg!='u')return;
  const cat=g=='c'?'كارت':c&&CATS.includes(c)?c:src.cat;if(!confirm('تلصق «'+src.name+'» في '+a+' ('+cat+')؟'))return;
  const m={id:'new-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),isNew:1,unit:a,orig:a,cat,card:cat=='كارت',name:src.name,serial:src.serial,prev:src.prev,avg:src.avg,d:{...src.d},r:{}};
